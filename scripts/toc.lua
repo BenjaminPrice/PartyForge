@@ -20,4 +20,13 @@ function toc.read(path)
     return toc.parse(text)
 end
 
+function toc.packageFiles(addonName)
+    local manifest = toc.read(addonName .. "/" .. addonName .. ".toc")
+    local files = { addonName .. "/" .. addonName .. ".toc" }
+    for _, file in ipairs(manifest.files) do
+        files[#files + 1] = addonName .. "/" .. file
+    end
+    return files
+end
+
 return toc

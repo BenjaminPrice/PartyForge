@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: PartyForge Diagnostics
+## Notes: Development diagnostics for PartyForge. Records what the game client exposes; /pfdiag
+## Author: Benjamin Price
+## Version: 0.1.0-dev
+## Dependencies: PartyForge
+## SavedVariables: PartyForgeDiagnosticsDB
+## X-License: MIT
+
+Log.lua
+NativeCapture.lua
+Commands.lua

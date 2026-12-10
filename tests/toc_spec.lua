@@ -1,7 +1,7 @@
 local toc = require("toc")
+local loader = require("support.addon_loader")
 
-local ADDON = "PartyForge"
-local TOC_PATH = ADDON .. "/" .. ADDON .. ".toc"
+local ADDONS = { "PartyForge", "PartyForge_Diagnostics" }
 
 local function listLuaFiles(dir)
     local files = {}
@@ -13,51 +13,61 @@ local function listLuaFiles(dir)
     return files
 end
 
-local function loadAddon(manifest, globals)
-    local ns = {}
-    for _, file in ipairs(manifest.files) do
-        local chunk = assert(loadfile(ADDON .. "/" .. file))
-        setfenv(chunk, setmetatable({}, { __index = globals }))
-        chunk(ADDON, ns)
-    end
-    return ns
+for _, addon in ipairs(ADDONS) do
+    describe(addon .. ".toc", function()
+        local manifest = toc.read(addon .. "/" .. addon .. ".toc")
+
+        it("targets the Forever interface", function()
+            assert.are.equal("16001", manifest.metadata.Interface)
+        end)
+
+        it("declares a title and version", function()
+            assert.is_truthy(manifest.metadata.Title)
+            assert.is_truthy(manifest.metadata.Version:match("^%d+%.%d+%.%d+"))
+        end)
+
+        it("lists exactly the addon's Lua files", function()
+            local listed = {}
+            for _, file in ipairs(manifest.files) do
+                listed[#listed + 1] = file
+            end
+            table.sort(listed)
+            assert.are.same(listLuaFiles(addon), listed)
+        end)
+    end)
 end
 
-describe("PartyForge.toc", function()
-    local manifest = toc.read(TOC_PATH)
+local function keysOf(tbl)
+    local keys = {}
+    for key in pairs(tbl) do
+        keys[#keys + 1] = key
+    end
+    return keys
+end
 
-    it("targets the Forever interface", function()
-        assert.are.equal("16001", manifest.metadata.Interface)
-    end)
-
-    it("declares a title and version", function()
-        assert.are.equal("PartyForge", manifest.metadata.Title)
-        assert.is_truthy(manifest.metadata.Version:match("^%d+%.%d+%.%d+"))
-    end)
-
-    it("lists exactly the addon's Lua files", function()
-        local listed = {}
-        for _, file in ipairs(manifest.files) do
-            listed[#listed + 1] = file
-        end
-        table.sort(listed)
-        assert.are.same(listLuaFiles(ADDON), listed)
-    end)
-
-    it("loads every listed file into the shared namespace", function()
-        local globals = {
+describe("PartyForge load", function()
+    it("exposes only the public API global", function()
+        local versions = {}
+        local globals = loader.partyForgeGlobals({
             C_AddOns = {
                 GetAddOnMetadata = function(name, field)
-                    assert.are.equal(ADDON, name)
-                    return manifest.metadata[field]
+                    versions[#versions + 1] = name .. ":" .. field
+                    return "1.2.3"
                 end,
             },
-        }
+        })
 
-        local ns = loadAddon(manifest, globals)
+        local ns, env = loader.load("PartyForge", globals)
 
-        assert.are.equal(ADDON, ns.name)
-        assert.are.equal(manifest.metadata.Version, ns.version)
+        assert.are.equal("PartyForge", ns.name)
+        assert.are.equal("1.2.3", ns.version)
+        assert.are.same({ "PartyForge:Version" }, versions)
+        assert.are.same({ "PartyForge" }, keysOf(env))
+        assert.are.same({
+            version = "1.2.3",
+            Access = ns.Access,
+            Capabilities = ns.Capabilities,
+        }, env.PartyForge)
     end)
 end)
 
@@ -67,5 +77,15 @@ describe("toc.parse", function()
 
         assert.are.same({ Interface = "16001" }, parsed.metadata)
         assert.are.same({ "Core/A.lua", "B.lua" }, parsed.files)
+    end)
+end)
+
+describe("release package", function()
+    it("contains only PartyForge files", function()
+        for _, file in ipairs(toc.packageFiles("PartyForge")) do
+            assert.is_truthy(file:match("^PartyForge/"), file)
+            assert.is_nil(file:find("..", 1, true), file)
+            assert.is_nil(file:find("Diagnostics", 1, true), file)
+        end
     end)
 end)
