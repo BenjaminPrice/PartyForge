@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: PartyForge
+## Notes: Dungeon Finder and Party Finder for WoW Forever.
+## Author: Benjamin Price
+## Version: 0.1.0-dev
+## Category: Group Finder
+## X-License: MIT
+
+Core\Namespace.lua
