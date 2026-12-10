@@ -43,7 +43,7 @@ describe("Capabilities.inventory", function()
         assert.is_false(inventory.apis["C_PartyInfo.InviteUnit"])
         assert.is_false(inventory.apis["issecretvalue"])
         assert.are.same({ status = Access.AVAILABLE, value = false }, inventory.lockdown.chatMessaging)
-        assert.are.same({ status = Access.AVAILABLE, value = true }, inventory.lockdown.outgoingAddonMessages)
+        assert.are.same({ status = Access.AVAILABLE, value = true }, inventory.lockdown.outgoingChatRestricted)
         assert.are.same({}, called)
     end)
 

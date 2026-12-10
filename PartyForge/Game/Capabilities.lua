@@ -77,7 +77,7 @@ function Capabilities.inventory(reader)
         apis = apis,
         lockdown = {
             chatMessaging = summarize(reader:call("C_ChatInfo", "InChatMessagingLockdown")),
-            outgoingAddonMessages = summarize(reader:call("C_ChatInfo", "AreOutgoingAddonChatMessagesRestricted")),
+            outgoingChatRestricted = summarize(reader:call("C_ChatInfo", "AreOutgoingAddonChatMessagesRestricted")),
         },
     }
 end
