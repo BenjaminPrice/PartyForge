@@ -120,6 +120,21 @@ describe("PartyForge Diagnostics", function()
         assert.is_nil(diagnostics.frame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED)
     end)
 
+    it("records a native snapshot on demand without enabling event capture", function()
+        local diagnostics = loadDiagnostics(nil)
+
+        diagnostics.slash("native snapshot")
+
+        local entry = diagnostics.db().entries[1]
+        assert.are.equal("native-snapshot", entry.test)
+        assert.are.equal(0, entry.data.totalResults)
+        assert.is_nil(diagnostics.frame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED)
+        assert.are.equal(
+            "PartyForge Diagnostics: native-snapshot recorded (0 captured, search AVAILABLE)",
+            diagnostics.printed[1]
+        )
+    end)
+
     it("clears entries and explains unknown commands", function()
         local diagnostics = loadDiagnostics(nil)
         diagnostics.slash("inventory")
@@ -130,10 +145,10 @@ describe("PartyForge Diagnostics", function()
 
         assert.are.same({}, diagnostics.db().entries)
         assert.are.equal(
-            "PartyForge Diagnostics: commands: inventory, native on|off, status, clear",
+            "PartyForge Diagnostics: commands: inventory, native on|off|snapshot, status, clear",
             diagnostics.printed[3]
         )
-        assert.are.equal("PartyForge Diagnostics: usage: /pfdiag native on|off", diagnostics.printed[4])
+        assert.are.equal("PartyForge Diagnostics: usage: /pfdiag native on|off|snapshot", diagnostics.printed[4])
     end)
 end)
 

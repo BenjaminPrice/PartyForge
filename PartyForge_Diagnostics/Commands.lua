@@ -32,6 +32,14 @@ local function setNativeCapture(enabled)
     end
 end
 
+local function captureNative(test)
+    local data = ns.NativeCapture.capture(reader)
+    record(test, data)
+    report(
+        string.format("%s recorded (%d captured, search %s)", test, data.results and #data.results or 0, data.search)
+    )
+end
+
 local commands = {
     inventory = function()
         record("inventory", PartyForge.Capabilities.inventory(reader))
@@ -40,8 +48,10 @@ local commands = {
     native = function(argument)
         if argument == "on" or argument == "off" then
             setNativeCapture(argument == "on")
+        elseif argument == "snapshot" then
+            captureNative("native-snapshot")
         else
-            report("usage: /pfdiag native on|off")
+            report("usage: /pfdiag native on|off|snapshot")
         end
     end,
     status = function()
@@ -60,18 +70,6 @@ local commands = {
     end,
 }
 
-local function onNativeResults()
-    local data = ns.NativeCapture.capture(reader)
-    record("native", data)
-    report(
-        string.format(
-            "native results recorded (%d captured, search %s)",
-            data.results and #data.results or 0,
-            data.search
-        )
-    )
-end
-
 frame:SetScript("OnEvent", function(_, event, loadedName)
     if event == "ADDON_LOADED" and loadedName == addonName then
         if type(PartyForgeDiagnosticsDB) ~= "table" then
@@ -80,7 +78,7 @@ frame:SetScript("OnEvent", function(_, event, loadedName)
         log = ns.Log.attach(PartyForgeDiagnosticsDB)
         frame:UnregisterEvent("ADDON_LOADED")
     elseif event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then
-        onNativeResults()
+        captureNative("native")
     end
 end)
 frame:RegisterEvent("ADDON_LOADED")
@@ -92,6 +90,6 @@ SlashCmdList.PARTYFORGEDIAG = function(input)
     if handler then
         handler(argument)
     else
-        report("commands: inventory, native on|off, status, clear")
+        report("commands: inventory, native on|off|snapshot, status, clear")
     end
 end

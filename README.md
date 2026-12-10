@@ -27,6 +27,7 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 |---|---|
 | `/pfdiag inventory` | Records the client build, which group finder, chat and party APIs exist, and chat lockdown state |
 | `/pfdiag native on` / `off` | While on, each search you run in the game's group browser records, per result, whether each field was readable, empty or hidden, plus activity IDs, group size, listing age and assigned role counts |
+| `/pfdiag native snapshot` | Records the same information for the group browser's current results immediately, for example a few seconds after a search once player names have loaded |
 | `/pfdiag status` | Shows the number of stored entries |
 | `/pfdiag clear` | Deletes stored entries |
 
