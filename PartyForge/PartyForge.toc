@@ -9,4 +9,5 @@
 Core\Namespace.lua
 Game\Access.lua
 Game\Capabilities.lua
+Interop\OpenGroupCodec.lua
 Core\PublicApi.lua
