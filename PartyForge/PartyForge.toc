@@ -14,6 +14,8 @@ Game\Player.lua
 Game\Shard.lua
 Game\Social.lua
 Game\GroupChat.lua
+Game\ActivitySource.lua
+Data\Catalog.lua
 Network\SendQueue.lua
 Network\InboundBudget.lua
 Interop\OpenGroupCodec.lua

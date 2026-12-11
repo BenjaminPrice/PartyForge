@@ -16,6 +16,10 @@ Listings are kept in memory only: up to 300, each for 5 minutes after its leader
 
 Sending is limited to a burst of 8 messages, then one per second; each sender gets a burst of 20 incoming messages, then one per second. Known users (name, shard, level, version, last heard) are kept for up to a week, at most 600, in `SavedVariables/PartyForge.lua`. "No player named …" lines caused by these whispers are hidden. When OpenGroup is installed too, PartyForge only listens.
 
+## Activity catalog
+
+At login PartyForge reads the activities the game's Group Finder offers (dungeons, raids, quests and zones, battlegrounds, custom), using the game's own activity IDs and names in your language. Nothing is hard-coded: an ID the game does not offer shows as an unknown activity. Common English nicknames (BRD, LBRS, UBRS, Strat UD, SM Cath, DM East and so on) map to those IDs; ambiguous ones such as "DM" map to every activity they can mean. Dungeons of five or ten players are the ones later matchmaking may use. Addons can read it through `PartyForge.Catalog` (`get`, `list`, `name`, `byAlias`, `matchable`).
+
 ## Installation
 
 Copy the `PartyForge` folder into `World of Warcraft/_forever_/Interface/AddOns/`.

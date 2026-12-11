@@ -108,7 +108,8 @@ function GameWorld.new()
 
     -- options: first, surname, level, faction, guild, group, groupSize, raid, channels,
     -- savedVariables, openGroupLoaded, friends, ignored, secrets, sendResult,
-    -- units ({ [token] = { first, surname, faction, isPlayer } }), inInstance, inCombat, who (names)
+    -- units ({ [token] = { first, surname, faction, isPlayer } }), inInstance, inCombat, who (names),
+    -- lfgList (a C_LFGList table)
     function world.client(options)
         local client = {
             fullName = options.first .. " " .. options.surname,
@@ -165,6 +166,7 @@ function GameWorld.new()
                     return options.sendResult or 0
                 end,
             },
+            C_LFGList = options.lfgList,
             ChatFrameUtil = {
                 AddMessageEventFilter = function(event, callback)
                     client.filters[event] = client.filters[event] or {}

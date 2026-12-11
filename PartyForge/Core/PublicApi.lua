@@ -4,6 +4,24 @@ PartyForge = {
     version = ns.version,
     Access = ns.Access,
     Capabilities = ns.Capabilities,
+    -- Activities the game offers, by native activity id; tables returned are copies.
+    Catalog = {
+        get = function(id)
+            return ns.Boot.catalog():get(id)
+        end,
+        list = function(kind)
+            return ns.Boot.catalog():list(kind)
+        end,
+        name = function(id)
+            return ns.Boot.catalog():name(id)
+        end,
+        byAlias = function(text)
+            return ns.Boot.catalog():byAlias(text)
+        end,
+        matchable = function(id)
+            return ns.Boot.catalog():matchable(id)
+        end,
+    },
     OpenGroup = {
         -- Snapshot copy of the OpenGroup node; nil before login.
         status = ns.Boot.status,
