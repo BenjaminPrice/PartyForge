@@ -1,0 +1,7 @@
+OpenGroup protocol module, used only by the test suite to check wire compatibility.
+Not distributed with the addon.
+
+Repository: https://github.com/openmap-world/opengroup
+Commit:     f16a3619da469d10bfa2997a168dcc167a500d8c (v0.6.3-beta)
+File:       OpenGroup/Proto.lua (unmodified)
+License:    MIT, see LICENSE in this directory
