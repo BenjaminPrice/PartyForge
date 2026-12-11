@@ -19,6 +19,7 @@ local frame = CreateFrame("Frame")
 local node
 local listings
 local catalog = ns.Catalog.new({})
+local discovery
 local shardSeenInChat
 local tokenCounter = 0
 local failures = { count = 0 }
@@ -138,7 +139,18 @@ local function start()
         clock = clock,
         send = sendWhisper,
     })
-    listings = ns.OpenGroupListings.new({ now = now })
+    discovery = ns.DiscoveryStore.new({
+        now = now,
+        catalog = function()
+            return catalog
+        end,
+    })
+    local fromOpenGroup = ns.OpenGroupSource.callbacks(discovery)
+    listings = ns.OpenGroupListings.new({
+        now = now,
+        onChange = fromOpenGroup.onChange,
+        onRemove = fromOpenGroup.onRemove,
+    })
     node = ns.OpenGroupNode.new({
         now = now,
         clock = clock,
@@ -306,6 +318,11 @@ end
 -- The activity catalog; empty before login.
 function Boot.catalog()
     return catalog
+end
+
+-- The discovery store; nil before login.
+function Boot.discovery()
+    return discovery
 end
 
 function Boot.listings()

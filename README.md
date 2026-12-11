@@ -20,6 +20,17 @@ Sending is limited to a burst of 8 messages, then one per second; each sender ge
 
 At login PartyForge reads the activities the game's Group Finder offers (dungeons, raids, quests and zones, battlegrounds, custom), using the game's own activity IDs and names in your language. Nothing is hard-coded: an ID the game does not offer shows as an unknown activity. Common English nicknames (BRD, LBRS, UBRS, Strat UD, SM Cath, DM East and so on) map to those IDs; ambiguous ones such as "DM" map to every activity they can mean. Dungeons of five or ten players are the ones later matchmaking may use. Addons can read it through `PartyForge.Catalog` (`get`, `list`, `name`, `byAlias`, `matchable`).
 
+## Discovered listings
+
+Every listing PartyForge hears about is kept in one store, in memory only, with OpenGroup as its first source. Each listing records:
+
+- what it is: a group, a player looking for a group, a warlock summon, or a battleground-queue offer or request;
+- its activities, named from the catalog, and the roles a group needs or a player plays (roles a listing doesn't state stay unknown);
+- the original title and note, telling apart a missing note, an empty one and a source that can't carry one;
+- how fresh it is, and whether it came from its leader or second-hand.
+
+Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(key)`, `revision()`). Filters cover kind, activity, source, role and level. Listings included only because a role or level range is unknown are flagged as uncertain.
+
 ## Installation
 
 Copy the `PartyForge` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
@@ -49,6 +60,8 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 | `/pfdiag ping <Name>` / `party` / `raid` / `guild` | Sends a small addon message on the `PFDiag` prefix; other testers running the addon answer automatically. Records the send result and each reply's round-trip time |
 | `/pfdiag party` | Opens a panel of party actions (invite, leave, ready check and answers, role, accept and decline invites), each also available one second after the click where relevant. Records the game events that follow each action, plus incoming invites and ready checks while the panel has been opened |
 | `/pfdiag catalog` | Records the game's Group Finder catalog (categories, activity groups, activities with names, sizes, level ranges and difficulty) and its classes, specializations and roles, plus your own available roles (and whether the game treats them as suggestions), class and level |
+| `/pfdiag listings` | Shows the discovered listings: who, kind, activities, roles, title, note, age and source |
+| `/pfdiag listings log` | Records them without names or title and note text (statuses and lengths only) |
 | `/pfdiag og` | Shows the OpenGroup network state: shard, known users, listings, queue and message counts, ping replies |
 | `/pfdiag og log` | Records that state, without OpenGroup users' names or listing titles and notes |
 | `/pfdiag og ping <Name>` | Sends an OpenGroup ping; OpenGroup and PartyForge users reply |

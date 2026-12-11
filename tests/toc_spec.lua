@@ -68,6 +68,7 @@ describe("PartyForge load", function()
             Access = ns.Access,
             Capabilities = ns.Capabilities,
             Catalog = env.PartyForge.Catalog,
+            Discovery = env.PartyForge.Discovery,
             OpenGroup = { status = ns.Boot.status, listings = ns.Boot.listings, ping = ns.Boot.ping },
         }, env.PartyForge)
         assert.are.same(

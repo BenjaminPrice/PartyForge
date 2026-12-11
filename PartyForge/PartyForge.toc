@@ -22,5 +22,7 @@ Interop\OpenGroupCodec.lua
 Interop\OpenGroupPeers.lua
 Interop\OpenGroupListings.lua
 Interop\OpenGroupNode.lua
+Discovery\Store.lua
+Discovery\OpenGroupSource.lua
 Core\Boot.lua
 Core\PublicApi.lua
