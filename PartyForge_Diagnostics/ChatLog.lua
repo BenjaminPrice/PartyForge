@@ -55,7 +55,7 @@ function Methods:add(line, parse)
     local lines = self.lines
     lines[#lines + 1] = {
         at = line.at,
-        channel = (line.channel:gsub("^%d+%.%s*", ""):gsub("%s*%d+$", "")),
+        channel = (line.channel:gsub("^%d+%.%s*", ""):gsub("%s+%-.*$", ""):gsub("%s*%d+$", "")),
         text = line.text:sub(1, ChatLog.MAX_TEXT),
         got = summary(parse(line.text)),
     }
