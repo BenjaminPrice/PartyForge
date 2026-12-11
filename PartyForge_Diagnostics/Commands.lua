@@ -2,11 +2,22 @@ local addonName, ns = ...
 
 local reader = PartyForge.Access.new(_G)
 local frame = CreateFrame("Frame")
-local log
+local log, ping, opengroup, recorder, panel
 local nativeCaptureEnabled = false
+local nonceCounter = 0
+
+local GROUP_DISTRIBUTIONS = { party = "PARTY", raid = "RAID", guild = "GUILD" }
 
 local function report(message)
     print("PartyForge Diagnostics: " .. message)
+end
+
+local function now()
+    return GetTimePreciseSec()
+end
+
+local function isSecret(value)
+    return reader:isSecret(value)
 end
 
 local function buildLabel()
@@ -19,6 +30,20 @@ end
 
 local function record(test, data)
     log:add({ time = time(), build = buildLabel(), test = test, data = data })
+end
+
+local function sendAddonMessage(prefix, message, distribution, target)
+    local ok, result = pcall(C_ChatInfo.SendAddonMessage, prefix, message, distribution, target)
+    if not ok then
+        return "error"
+    end
+    return result
+end
+
+local function registerPrefix(prefix)
+    if not C_ChatInfo.IsAddonMessagePrefixRegistered(prefix) then
+        C_ChatInfo.RegisterAddonMessagePrefix(prefix)
+    end
 end
 
 local function setNativeCapture(enabled)
@@ -40,12 +65,76 @@ local function captureNative(test)
     )
 end
 
+local function performPartyAction(action, variant, target)
+    ns.PartyActions.perform({ env = _G, recorder = recorder, after = C_Timer.After }, action, variant, target)
+    panel.setLast("Last: " .. action.label .. (variant == "timer" and " in 1s" or ""))
+end
+
+local function openPartyPanel()
+    if not panel then
+        panel = ns.PartyPanel.create({
+            createFrame = CreateFrame,
+            parent = UIParent,
+            specialFrames = UISpecialFrames,
+            perform = performPartyAction,
+            report = report,
+        })
+        for event in pairs(ns.PartyEvents.FIELDS) do
+            frame:RegisterEvent(event)
+        end
+        frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+    end
+    panel.toggle()
+end
+
+local function onPartyEvent(event, ...)
+    local fields = ns.PartyEvents.extract(isSecret, event, ...)
+    if not ns.PartyEvents.concernsUs(event, fields) then
+        return
+    end
+    if event == "GROUP_ROSTER_UPDATE" then
+        fields.groupSize = reader:call(nil, "GetNumGroupMembers").value
+    end
+
+    local observed = recorder:observe(event, fields)
+    if not observed and ns.PartyEvents.recordedOutsideActions(event) then
+        record("party-event", { event = event, fields = fields })
+    end
+
+    if event == "PARTY_INVITE_REQUEST" then
+        panel.setInvite(
+            string.format(
+                "Pending invite from %s (cross-shard: %s)",
+                tostring(fields.name),
+                tostring(fields.isCrossShard)
+            )
+        )
+    elseif event == "PARTY_INVITE_CANCEL" or event == "GROUP_ROSTER_UPDATE" then
+        panel.setInvite(nil)
+    end
+    if observed then
+        panel.setLast("Last event: " .. event)
+    end
+end
+
+local function onAddonMessage(prefix, text, distribution, sender)
+    if isSecret(prefix) then
+        return
+    end
+    if prefix == ns.OpenGroupObserver.PREFIX then
+        opengroup:receive(text, distribution, isSecret(text) or isSecret(distribution))
+    elseif prefix == ns.Ping.PREFIX and not (isSecret(text) or isSecret(sender) or isSecret(distribution)) then
+        ping:receive(text, distribution, sender)
+    end
+end
+
 local commands = {
     inventory = function()
         record("inventory", PartyForge.Capabilities.inventory(reader))
         report("inventory recorded")
     end,
     native = function(argument)
+        argument = argument:lower()
         if argument == "on" or argument == "off" then
             setNativeCapture(argument == "on")
         elseif argument == "snapshot" then
@@ -54,13 +143,41 @@ local commands = {
             report("usage: /pfdiag native on|off|snapshot")
         end
     end,
+    ping = function(argument)
+        local distribution = GROUP_DISTRIBUTIONS[argument:lower()]
+        if distribution then
+            ping:probe(distribution, nil)
+        elseif argument ~= "" then
+            ping:probe("WHISPER", argument)
+        else
+            report("usage: /pfdiag ping <Name>|party|raid|guild")
+        end
+    end,
+    party = openPartyPanel,
+    opengroup = function(argument)
+        argument = argument:lower()
+        if argument == "on" then
+            registerPrefix(ns.OpenGroupObserver.PREFIX)
+            opengroup:start()
+            report("OpenGroup observation on")
+        elseif argument == "off" then
+            local summary = opengroup:stop()
+            report(
+                summary and string.format("OpenGroup observation recorded (%d messages)", summary.messages)
+                    or "OpenGroup observation was not on"
+            )
+        else
+            report("usage: /pfdiag opengroup on|off")
+        end
+    end,
     status = function()
         report(
             string.format(
-                "%d/%d entries, native capture %s",
+                "%d/%d entries, native capture %s, OpenGroup observation %s",
                 log:count(),
                 log.capacity,
-                nativeCaptureEnabled and "on" or "off"
+                nativeCaptureEnabled and "on" or "off",
+                opengroup.enabled and "on" or "off"
             )
         )
     end,
@@ -70,26 +187,55 @@ local commands = {
     end,
 }
 
-frame:SetScript("OnEvent", function(_, event, loadedName)
-    if event == "ADDON_LOADED" and loadedName == addonName then
-        if type(PartyForgeDiagnosticsDB) ~= "table" then
-            PartyForgeDiagnosticsDB = {}
+local function initialize()
+    if type(PartyForgeDiagnosticsDB) ~= "table" then
+        PartyForgeDiagnosticsDB = {}
+    end
+    log = ns.Log.attach(PartyForgeDiagnosticsDB)
+    ping = ns.Ping.new({
+        now = now,
+        after = C_Timer.After,
+        send = function(distribution, target, message)
+            return sendAddonMessage(ns.Ping.PREFIX, message, distribution, target)
+        end,
+        newNonce = function()
+            nonceCounter = nonceCounter + 1
+            return string.format("%x%x", nonceCounter, math.random(0x1000, 0xffff))
+        end,
+        record = record,
+        report = report,
+    })
+    opengroup = ns.OpenGroupObserver.new({ now = now, record = record })
+    recorder = ns.ActionRecorder.new({ now = now, after = C_Timer.After, record = record })
+    registerPrefix(ns.Ping.PREFIX)
+    frame:RegisterEvent("CHAT_MSG_ADDON")
+end
+
+frame:SetScript("OnEvent", function(_, event, ...)
+    if event == "ADDON_LOADED" then
+        if ... == addonName then
+            initialize()
+            frame:UnregisterEvent("ADDON_LOADED")
         end
-        log = ns.Log.attach(PartyForgeDiagnosticsDB)
-        frame:UnregisterEvent("ADDON_LOADED")
     elseif event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then
         captureNative("native")
+    elseif event == "CHAT_MSG_ADDON" then
+        onAddonMessage(...)
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        panel.hide()
+    elseif ns.PartyEvents.FIELDS[event] then
+        onPartyEvent(event, ...)
     end
 end)
 frame:RegisterEvent("ADDON_LOADED")
 
 SLASH_PARTYFORGEDIAG1 = "/pfdiag"
 SlashCmdList.PARTYFORGEDIAG = function(input)
-    local command, argument = (input or ""):lower():match("^%s*(%S*)%s*(%S*)")
-    local handler = commands[command]
+    local command, argument = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    local handler = commands[command:lower()]
     if handler then
         handler(argument)
     else
-        report("commands: inventory, native on|off|snapshot, status, clear")
+        report("commands: inventory, native on|off|snapshot, ping, party, opengroup on|off, status, clear")
     end
 end

@@ -1,173 +1,377 @@
-local loader = require("support.addon_loader")
+local harness = require("support.diagnostics_harness")
 
-local function newFrame()
-    local frame = { events = {} }
-    function frame:RegisterEvent(event)
-        self.events[event] = true
-    end
-    function frame:UnregisterEvent(event)
-        self.events[event] = nil
-    end
-    function frame:SetScript(_, handler)
-        self.onEvent = handler
-    end
-    function frame:fire(event, ...)
-        assert(self.events[event], "event not registered: " .. event)
-        self.onEvent(self, event, ...)
-    end
-    return frame
-end
+describe("PartyForge Diagnostics commands", function()
+    it("registers /pfdiag, its ping prefix and saved variables on load", function()
+        local world = harness.new()
 
-local function loadDiagnostics(savedVariables)
-    local _, partyForgeEnv = loader.load("PartyForge", loader.partyForgeGlobals())
-    local frame = newFrame()
-    local printed = {}
-    local globals = {
-        PartyForge = partyForgeEnv.PartyForge,
-        PartyForgeDiagnosticsDB = savedVariables,
-        SlashCmdList = {},
-        CreateFrame = function()
-            return frame
-        end,
-        time = function()
-            return 1000
-        end,
-        print = function(message)
-            printed[#printed + 1] = message
-        end,
-        GetBuildInfo = function()
-            return "1.60.1", "71346", "Dec  7 2026", 16001
-        end,
-        C_ChatInfo = {
-            InChatMessagingLockdown = function()
-                return false
-            end,
-        },
-        C_LFGList = {
-            GetSearchResults = function()
-                return 0, {}
-            end,
-        },
-    }
-    globals._G = globals
-
-    local ns, env = loader.load("PartyForge_Diagnostics", globals)
-    frame:fire("ADDON_LOADED", "PartyForge_Diagnostics")
-
-    local function slash(input)
-        globals.SlashCmdList.PARTYFORGEDIAG(input)
-    end
-    return {
-        ns = ns,
-        env = env,
-        frame = frame,
-        printed = printed,
-        slash = slash,
-        db = function()
-            return env.PartyForgeDiagnosticsDB
-        end,
-    }
-end
-
-describe("PartyForge Diagnostics", function()
-    it("registers /pfdiag and creates saved variables on load", function()
-        local diagnostics = loadDiagnostics(nil)
-
-        assert.are.equal("/pfdiag", diagnostics.env.SLASH_PARTYFORGEDIAG1)
-        assert.are.same({ entries = {} }, diagnostics.db())
-        assert.is_nil(diagnostics.frame.events.ADDON_LOADED)
+        assert.are.equal("/pfdiag", world.env.SLASH_PARTYFORGEDIAG1)
+        assert.are.same({ entries = {} }, world.db())
+        assert.is_nil(world.eventFrame.events.ADDON_LOADED)
+        assert.is_true(world.prefixes.PFDiag)
+        assert.is_nil(world.prefixes.OpenGroup)
     end)
 
     it("replaces corrupt saved variables", function()
-        local diagnostics = loadDiagnostics("corrupt")
-
-        assert.are.same({ entries = {} }, diagnostics.db())
+        assert.are.same({ entries = {} }, harness.new({ savedVariables = "corrupt" }).db())
     end)
 
     it("keeps existing entries", function()
-        local diagnostics = loadDiagnostics({ entries = { { test = "inventory" } } })
+        local world = harness.new({ savedVariables = { entries = { { test = "inventory" } } } })
 
-        diagnostics.slash("status")
+        world.slash("status")
 
-        assert.are.equal("PartyForge Diagnostics: 1/200 entries, native capture off", diagnostics.printed[1])
+        assert.are.equal(
+            "PartyForge Diagnostics: 1/200 entries, native capture off, OpenGroup observation off",
+            world.lastPrinted()
+        )
     end)
 
     it("records an inventory entry", function()
-        local diagnostics = loadDiagnostics(nil)
+        local world = harness.new()
 
-        diagnostics.slash("inventory")
+        world.slash("inventory")
 
-        local entry = diagnostics.db().entries[1]
-        assert.are.equal("inventory", entry.test)
+        local entry = world.entries("inventory")[1]
         assert.are.equal(1000, entry.time)
         assert.are.equal("1.60.1 (71346)", entry.build)
         assert.are.equal(16001, entry.data.build.interface)
     end)
 
     it("captures native results only while enabled", function()
-        local diagnostics = loadDiagnostics(nil)
+        local world = harness.new()
+        assert.is_nil(world.eventFrame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED)
 
-        assert.is_nil(diagnostics.frame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED)
+        world.slash("NATIVE ON")
+        world.fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        assert.are.equal(0, world.entries("native")[1].data.totalResults)
 
-        diagnostics.slash("NATIVE ON")
-        diagnostics.frame:fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
-
-        local entry = diagnostics.db().entries[1]
-        assert.are.equal("native", entry.test)
-        assert.are.equal(0, entry.data.totalResults)
-
-        diagnostics.slash("native off")
-        assert.is_nil(diagnostics.frame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED)
+        world.slash("native off")
+        assert.is_nil(world.eventFrame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED)
     end)
 
     it("records a native snapshot on demand without enabling event capture", function()
-        local diagnostics = loadDiagnostics(nil)
+        local world = harness.new()
 
-        diagnostics.slash("native snapshot")
+        world.slash("native snapshot")
 
-        local entry = diagnostics.db().entries[1]
-        assert.are.equal("native-snapshot", entry.test)
-        assert.are.equal(0, entry.data.totalResults)
-        assert.is_nil(diagnostics.frame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED)
+        assert.are.equal(1, #world.entries("native-snapshot"))
+        assert.is_nil(world.eventFrame.events.LFG_LIST_SEARCH_RESULTS_RECEIVED)
         assert.are.equal(
             "PartyForge Diagnostics: native-snapshot recorded (0 captured, search AVAILABLE)",
-            diagnostics.printed[1]
+            world.lastPrinted()
         )
     end)
 
     it("clears entries and explains unknown commands", function()
-        local diagnostics = loadDiagnostics(nil)
-        diagnostics.slash("inventory")
+        local world = harness.new()
+        world.slash("inventory")
 
-        diagnostics.slash("clear")
-        diagnostics.slash("bogus")
-        diagnostics.slash("native maybe")
+        world.slash("clear")
+        world.slash("bogus")
+        world.slash("native maybe")
+        world.slash("ping")
 
-        assert.are.same({}, diagnostics.db().entries)
+        assert.are.same({}, world.db().entries)
         assert.are.equal(
-            "PartyForge Diagnostics: commands: inventory, native on|off|snapshot, status, clear",
-            diagnostics.printed[3]
+            "PartyForge Diagnostics: commands: inventory, native on|off|snapshot, ping, party, "
+                .. "opengroup on|off, status, clear",
+            world.printed[3]
         )
-        assert.are.equal("PartyForge Diagnostics: usage: /pfdiag native on|off|snapshot", diagnostics.printed[4])
+        assert.are.equal("PartyForge Diagnostics: usage: /pfdiag native on|off|snapshot", world.printed[4])
+        assert.are.equal("PartyForge Diagnostics: usage: /pfdiag ping <Name>|party|raid|guild", world.printed[5])
+    end)
+end)
+
+describe("ping", function()
+    it("whispers a probe and records replies with round-trip time, keeping the target's case", function()
+        local world = harness.new()
+
+        world.slash("ping Tester")
+        local sent = world.sent[1]
+        assert.are.same({ "PFDiag", "WHISPER", "Tester" }, { sent.prefix, sent.distribution, sent.target })
+        local nonce = sent.message:match("^P;(%w+)$")
+        assert.is_truthy(nonce)
+
+        world.advance(0.25)
+        world.fire("CHAT_MSG_ADDON", "PFDiag", "R;" .. nonce, "WHISPER", "Tester")
+        world.advance(5)
+
+        assert.are.same({
+            distribution = "WHISPER",
+            target = "Tester",
+            result = 0,
+            replies = { { from = "Tester", distribution = "WHISPER", roundTripMs = 250 } },
+        }, world.entries("ping")[1].data)
+        assert.are.equal("PartyForge Diagnostics: ping WHISPER Tester: send result 0, 1 replies", world.lastPrinted())
+    end)
+
+    it("pings group distributions and ignores its own echo", function()
+        local world = harness.new()
+
+        world.slash("ping guild")
+        local nonce = world.sent[1].message:match("^P;(%w+)$")
+        world.fire("CHAT_MSG_ADDON", "PFDiag", "P;" .. nonce, "GUILD", "Me")
+        world.fire("CHAT_MSG_ADDON", "PFDiag", "R;" .. nonce, "WHISPER", "Guildie")
+        world.advance(5)
+
+        assert.are.equal(1, #world.sent)
+        assert.are.equal("GUILD", world.sent[1].distribution)
+        assert.is_nil(world.sent[1].target)
+        assert.are.equal(1, #world.entries("ping")[1].data.replies)
+    end)
+
+    it("answers probes from others once per interval and records them", function()
+        local world = harness.new()
+
+        world.fire("CHAT_MSG_ADDON", "PFDiag", "P;abc1", "PARTY", "Friend")
+        world.fire("CHAT_MSG_ADDON", "PFDiag", "P;abc2", "PARTY", "Friend")
+        world.advance(2)
+        world.fire("CHAT_MSG_ADDON", "PFDiag", "P;abc3", "WHISPER", "Friend")
+
+        assert.are.equal(2, #world.sent)
+        assert.are.same(
+            { prefix = "PFDiag", message = "R;abc1", distribution = "WHISPER", target = "Friend" },
+            world.sent[1]
+        )
+        assert.are.equal("R;abc3", world.sent[2].message)
+        assert.are.same(
+            { from = "Friend", distribution = "PARTY", replyResult = 0 },
+            world.entries("ping-received")[1].data
+        )
+    end)
+
+    it("ignores malformed, oversized and unexpected messages", function()
+        local world = harness.new()
+
+        for _, text in ipairs({ "P;", "X;abc", "P;a-b", "P;" .. string.rep("a", 17), "R;unknown" }) do
+            world.fire("CHAT_MSG_ADDON", "PFDiag", text, "WHISPER", "Stranger")
+        end
+
+        assert.are.same({}, world.sent)
+        assert.are.same({}, world.db().entries)
+    end)
+
+    it("limits outgoing probes to the burst size", function()
+        local world = harness.new()
+
+        for _ = 1, 7 do
+            world.slash("ping party")
+        end
+
+        assert.are.equal(5, #world.sent)
+        assert.are.equal("PartyForge Diagnostics: ping skipped: sending too fast", world.lastPrinted())
+        world.advance(1)
+        world.slash("ping party")
+        assert.are.equal(6, #world.sent)
+    end)
+
+    it("records failed sends", function()
+        local world = harness.new({ sendResult = 11 })
+
+        world.slash("ping party")
+        world.advance(5)
+
+        assert.are.equal(11, world.entries("ping")[1].data.result)
+    end)
+end)
+
+describe("party panel", function()
+    it("opens on demand, registers party events and hides in combat", function()
+        local world = harness.new()
+        assert.is_nil(world.eventFrame.events.PARTY_INVITE_REQUEST)
+
+        world.slash("party")
+
+        assert.is_true(world.eventFrame.events.PARTY_INVITE_REQUEST)
+        assert.is_true(world.eventFrame.events.PLAYER_REGEN_DISABLED)
+        assert.are.same({ "PartyForgeDiagnosticsPartyPanel" }, world.globals.UISpecialFrames)
+        local panel = world.frames[2]
+        assert.are.equal("PartyForgeDiagnosticsPartyPanel", panel.name)
+        assert.is_true(panel:IsShown())
+
+        world.fire("PLAYER_REGEN_DISABLED")
+        assert.is_false(panel:IsShown())
+    end)
+
+    it("invites the typed target from a click and records the resulting events", function()
+        local world = harness.new({ groupSize = 2 })
+        world.slash("party")
+        for _, frame in ipairs(world.frames) do
+            if frame.kind == "EditBox" then
+                frame.text = "Tester"
+            end
+        end
+
+        world.button("Invite"):Click()
+        world.advance(0.4)
+        world.fire("GROUP_ROSTER_UPDATE")
+        world.fire("ADDON_ACTION_BLOCKED", "SomeOtherAddon", "Foo()")
+        world.advance(5)
+
+        assert.are.same({ name = "InviteUnit", args = { "Tester" } }, world.calls[1])
+        local data = world.entries("party-action")[1].data
+        assert.are.equal("invite", data.action)
+        assert.are.equal("click", data.variant)
+        assert.is_true(data.ok)
+        assert.are.equal(0, data.calledAtMs)
+        assert.are.same({ { event = "GROUP_ROSTER_UPDATE", atMs = 400, fields = { groupSize = 2 } } }, data.events)
+    end)
+
+    it("requires a target for invites", function()
+        local world = harness.new()
+        world.slash("party")
+
+        world.button("Invite"):Click()
+
+        assert.are.same({}, world.calls)
+        assert.are.equal("PartyForge Diagnostics: enter a target name first", world.lastPrinted())
+    end)
+
+    it("runs timer variants one second later and records blocked actions", function()
+        local world = harness.new()
+        world.slash("party")
+
+        world.button("Accept invite in 1s"):Click()
+        assert.are.same({}, world.calls)
+        world.advance(1)
+        assert.are.same({ name = "AcceptGroup", args = {} }, world.calls[1])
+        world.fire("ADDON_ACTION_BLOCKED", "PartyForge_Diagnostics", "AcceptGroup()")
+        world.advance(5)
+
+        local data = world.entries("party-action")[1].data
+        assert.are.equal("timer", data.variant)
+        assert.are.equal(1000, data.calledAtMs)
+        assert.are.same({
+            event = "ADDON_ACTION_BLOCKED",
+            atMs = 1000,
+            fields = { addon = "PartyForge_Diagnostics", ["function"] = "AcceptGroup()" },
+        }, data.events[1])
+    end)
+
+    it("records errors raised by actions", function()
+        local world = harness.new()
+        world.slash("party")
+
+        world.button("Decline invite"):Click()
+        world.advance(5)
+
+        local data = world.entries("party-action")[1].data
+        assert.is_false(data.ok)
+        assert.is_truthy(data.error:find("blocked", 1, true))
+    end)
+
+    it("flushes the previous action when a new one starts", function()
+        local world = harness.new()
+        world.slash("party")
+
+        world.button("Role: Tank"):Click()
+        world.button("Answer not ready"):Click()
+        world.advance(5)
+
+        local actions = world.entries("party-action")
+        assert.are.equal("tank", actions[1].data.action)
+        assert.are.equal("notready", actions[2].data.action)
+        assert.are.same({ name = "UnitSetRole", args = { "player", "TANK" } }, world.calls[1])
+        assert.are.same({ name = "ConfirmReadyCheck", args = { false } }, world.calls[2])
+    end)
+
+    it("records incoming invites and ready checks outside actions, with names", function()
+        local world = harness.new()
+        world.slash("party")
+
+        world.fire("PARTY_INVITE_REQUEST", "Leader", true, false, true, true, false, false, "Player-1-ABC")
+        world.fire("READY_CHECK_CONFIRM", "party2", false)
+        world.fire("GROUP_ROSTER_UPDATE")
+
+        local events = world.entries("party-event")
+        assert.are.equal(2, #events)
+        assert.are.same({
+            name = "Leader",
+            isTank = true,
+            isHealer = false,
+            isDamage = true,
+            isNativeRealm = true,
+            isCrossShard = false,
+            allowMultipleRoles = false,
+        }, events[1].data.fields)
+        assert.are.same({ unit = "party2", isReady = false }, events[2].data.fields)
+    end)
+end)
+
+describe("OpenGroup observation", function()
+    it("counts message types, sizes and distributions without content or senders", function()
+        local world = harness.new()
+
+        world.slash("opengroup on")
+        assert.is_true(world.prefixes.OpenGroup)
+        world.fire("CHAT_MSG_ADDON", "OpenGroup", "L1;Leader;3;secret note", "WHISPER", "Leader")
+        world.fire("CHAT_MSG_ADDON", "OpenGroup", "H1;1;60;0.6.3", "GUILD", "Someone")
+        world.fire("CHAT_MSG_ADDON", "OpenGroup", "H1;2;60;0.6.3", "WHISPER", "Other")
+        world.fire("CHAT_MSG_ADDON", "OpenGroup", ";;", "WHISPER", "Other")
+        world.advance(30)
+        world.slash("opengroup off")
+
+        local data = world.entries("opengroup")[1].data
+        assert.are.equal(30, data.seconds)
+        assert.are.equal(4, data.messages)
+        assert.are.same({ messages = 1, bytes = 23, distributions = { WHISPER = 1 } }, data.counts.L1)
+        assert.are.same({ messages = 2, bytes = 26, distributions = { GUILD = 1, WHISPER = 1 } }, data.counts.H1)
+        assert.are.equal(1, data.counts.other.messages)
+        assert.are.equal("PartyForge Diagnostics: OpenGroup observation recorded (4 messages)", world.lastPrinted())
+    end)
+
+    it("ignores OpenGroup messages while off", function()
+        local world = harness.new()
+
+        world.fire("CHAT_MSG_ADDON", "OpenGroup", "H1;1", "WHISPER", "Someone")
+        world.slash("opengroup off")
+
+        assert.are.same({}, world.db().entries)
+        assert.are.equal("PartyForge Diagnostics: OpenGroup observation was not on", world.lastPrinted())
+    end)
+
+    it("bounds the number of distinct message types", function()
+        local observer = harness.new().ns.OpenGroupObserver.new({
+            now = function()
+                return 0
+            end,
+            record = function() end,
+        })
+        observer:start()
+
+        for index = 1, 40 do
+            observer:receive(string.format("%02d;x", index), "WHISPER", false)
+        end
+        observer:receive("hidden", nil, true)
+
+        assert.are.equal(34, observer.tagCount)
+        assert.are.equal(8, observer.counts.other.messages)
+        assert.are.same({ messages = 1, bytes = 0, distributions = {} }, observer.counts.secret)
+    end)
+end)
+
+describe("Bucket", function()
+    it("refills over time up to capacity", function()
+        local bucket = harness.new().ns.Bucket.new(2, 1, 0)
+
+        assert.is_true(bucket:take(0))
+        assert.is_true(bucket:take(0))
+        assert.is_false(bucket:take(0.5))
+        assert.is_true(bucket:take(1))
+        assert.is_true(bucket:take(10))
+        assert.is_true(bucket:take(10))
+        assert.is_false(bucket:take(10))
     end)
 end)
 
 describe("Diagnostics log", function()
-    local function loadLog()
-        local chunk = assert(loadfile("PartyForge_Diagnostics/Log.lua"))
-        local ns = {}
-        setfenv(chunk, setmetatable({}, { __index = _G }))
-        chunk("PartyForge_Diagnostics", ns)
-        return ns.Log
-    end
-
     it("defaults to 200 entries", function()
-        assert.are.equal(200, loadLog().CAPACITY)
+        assert.are.equal(200, harness.new().ns.Log.CAPACITY)
     end)
 
     it("drops the oldest entries beyond capacity", function()
         local db = {}
-        local log = loadLog().attach(db, 3)
+        local log = harness.new().ns.Log.attach(db, 3)
 
         for index = 1, 5 do
             log:add({ index = index })

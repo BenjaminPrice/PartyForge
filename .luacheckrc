@@ -11,7 +11,16 @@ files["PartyForge/Core/PublicApi.lua"] = {
 }
 
 files["PartyForge_Diagnostics/"] = {
-    read_globals = { "PartyForge", "CreateFrame", "time" },
+    read_globals = {
+        "PartyForge",
+        "CreateFrame",
+        "time",
+        "GetTimePreciseSec",
+        "C_ChatInfo",
+        "C_Timer",
+        "UIParent",
+        "UISpecialFrames",
+    },
     globals = { "PartyForgeDiagnosticsDB", "SLASH_PARTYFORGEDIAG1", "SlashCmdList" },
 }
 

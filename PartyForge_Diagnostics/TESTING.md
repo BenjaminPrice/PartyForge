@@ -1,0 +1,33 @@
+# PartyForge tester guide
+
+Thanks for helping. These tests check what WoW Forever lets addons do so that PartyForge can be designed around it. Nothing runs until you type a command. The addon never searches, posts in chat or invites anyone on its own; party actions happen only when you click a button.
+
+## Install
+
+1. Close the game.
+2. Unzip into `World of Warcraft/_forever_/Interface/AddOns/` so you have `AddOns/PartyForge` and `AddOns/PartyForge_Diagnostics`.
+3. Start the game and make sure both are enabled on the character select AddOns screen.
+
+## What is recorded
+
+Tests are saved in `WTF/Account/<account>/SavedVariables/PartyForge_Diagnostics.lua` when you log out or `/reload`. They include the client build, test results, timings, and the character names of testers involved in pings, invites and ready checks. Group browser captures record which fields were readable and the length of listing notes, not player names or note text. OpenGroup observation records only message types and sizes. Chat messages are never recorded.
+
+## Tests
+
+Do these with at least one other tester. Use a partner on a different shard or server cluster if you can.
+
+1. **Start clean:** `/pfdiag clear`, then `/pfdiag inventory`.
+2. **Whisper ping:** `/pfdiag ping PartnerName` five times, a few seconds apart. Your partner does the same to you.
+3. **Group pings:** in a party, `/pfdiag ping party` three times. In a guild, `/pfdiag ping guild` three times.
+4. **Party actions:** `/pfdiag party` opens a small panel (Esc closes it). Type your partner's name in Target, then:
+   - **Invite**; your partner accepts with Blizzard's normal popup. Leave the party.
+   - **Invite in 1s**; note whether the invite arrives. Leave the party.
+   - Your partner invites you; click **Accept invite** in the panel instead of the popup. Leave.
+   - Your partner invites you; click **Accept invite in 1s**. Leave if it worked.
+   - In a party of three or more: **Ready check**; one person answers Ready, one Not ready, one ignores it. Then try **Ready check in 1s**.
+   - Click each **Role** button once.
+5. **OpenGroup (optional):** `/pfdiag opengroup on`, play normally for 10 minutes or more, then `/pfdiag opengroup off`.
+6. **Group browser (optional):** search in the group browser, wait a few seconds, then `/pfdiag native snapshot`. If you are inside a dungeon, do it again there.
+7. `/reload` and send the SavedVariables file above to the organiser.
+
+`/pfdiag status` shows how many entries are stored (up to 200).
