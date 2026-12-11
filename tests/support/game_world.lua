@@ -1,6 +1,7 @@
 -- A simulated game for PartyForge clients: shared clock and timers, frames and events, and an
 -- addon-message network that routes whispers and guild/party broadcasts between clients.
 local loader = require("support.addon_loader")
+local FakeUI = require("support.fake_ui")
 
 local GameWorld = {}
 
@@ -110,7 +111,8 @@ function GameWorld.new()
     -- savedVariables, openGroupLoaded, friends, ignored, secrets, sendResult,
     -- units ({ [token] = { first, surname, faction, isPlayer } }), inInstance, inCombat, who (names),
     -- guids ({ [guid] = classFile }),
-    -- lfgList (a C_LFGList table)
+    -- lfgList (a C_LFGList table), ui (true: the frame API for windows, see FakeUI),
+    -- globals (extra globals, such as other addons)
     function world.client(options)
         local client = {
             fullName = options.first .. " " .. options.surname,
@@ -247,7 +249,16 @@ function GameWorld.new()
                 end,
             },
         })
+        for key, value in pairs(options.globals or {}) do
+            globals[key] = value
+        end
+        if options.ui then
+            client.ui = FakeUI.install(globals, function()
+                return newFrame(client)
+            end)
+        end
         globals._G = globals
+        client.globals = globals
         client.ns, client.env = loader.load("PartyForge", globals)
         client.options = options
 

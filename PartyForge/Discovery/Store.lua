@@ -159,6 +159,7 @@ function Methods:describe(item)
             known = known ~= nil,
             levelMin = known and known.levelMin,
             levelMax = known and known.levelMax,
+            size = known and known.size,
         }
     end
     return out

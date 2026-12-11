@@ -130,7 +130,15 @@ describe("DiscoveryStore", function()
 
         assert.are.equal(30, listing.freshness.age)
         assert.are.same({
-            { id = 811, name = "Blackrock Depths", kind = "dungeon", known = true, levelMin = 52, levelMax = 60 },
+            {
+                id = 811,
+                name = "Blackrock Depths",
+                kind = "dungeon",
+                known = true,
+                levelMin = 52,
+                levelMax = 60,
+                size = 5,
+            },
             { id = 802, name = "Unknown activity 802", known = false },
         }, listing.activityInfo)
     end)

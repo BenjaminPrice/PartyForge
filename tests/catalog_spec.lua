@@ -71,6 +71,15 @@ describe("Catalog", function()
         assert.are.equal("Hall of Thanes", catalog:list("dungeon")[1].name)
     end)
 
+    it("lists the client's categories in its order", function()
+        local categories = foreverCatalog():categories()
+
+        assert.are.same({ id = 2, name = "Dungeons", kind = "dungeon" }, categories[1])
+        assert.are.equal(5, #categories)
+        local unnamed = ns.Catalog.new({ categories = { { id = 7 } } }):categories()[1]
+        assert.are.equal("Category 7", unnamed.name)
+    end)
+
     it("names unknown activities without guessing", function()
         local catalog = foreverCatalog()
 

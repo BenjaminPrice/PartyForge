@@ -1,0 +1,419 @@
+-- Just enough of the game's frame API and shared templates for PartyForge's window to be built,
+-- refreshed and clicked in tests. Methods a widget does not have are missing on purpose, so a call
+-- to anything unexpected fails. Looks and real layout are not simulated.
+local FakeUI = {}
+
+local Widget = {}
+Widget.__index = Widget
+
+local function newWidget(ui, kind, name, parent, template)
+    local widget = setmetatable({
+        ui = ui,
+        kind = kind,
+        name = name,
+        parent = parent,
+        template = template,
+        shown = true,
+        points = {},
+        width = 0,
+        height = 0,
+        scripts = {},
+        hooks = {},
+        enabled = true,
+        checked = false,
+        highlighted = false,
+    }, Widget)
+    ui.created[#ui.created + 1] = widget
+    return widget
+end
+
+function Widget:fire(script, ...)
+    local handler = self.scripts[script]
+    if handler then
+        handler(self, ...)
+    end
+    for _, hook in ipairs(self.hooks[script] or {}) do
+        hook(self, ...)
+    end
+end
+
+function Widget:SetPoint(...)
+    self.points[#self.points + 1] = { ... }
+end
+
+function Widget:ClearAllPoints()
+    self.points = {}
+end
+
+function Widget:SetAllPoints()
+    self.points = { { "ALL" } }
+end
+
+function Widget:SetSize(width, height)
+    self.width, self.height = width, height
+    self:fire("OnSizeChanged", width, height)
+end
+
+function Widget:SetWidth(width)
+    self.width = width
+end
+
+function Widget:SetHeight(height)
+    self.height = height
+end
+
+function Widget:GetWidth()
+    return self.width
+end
+
+function Widget:GetHeight()
+    return self.height
+end
+
+function Widget:GetCenter()
+    return self.centerX or 500, self.centerY or 400
+end
+
+function Widget:Show()
+    if not self.shown then
+        self.shown = true
+        self:fire("OnShow")
+    end
+end
+
+function Widget:Hide()
+    if self.shown then
+        self.shown = false
+        self:fire("OnHide")
+    end
+end
+
+function Widget:SetShown(shown)
+    if shown then
+        self:Show()
+    else
+        self:Hide()
+    end
+end
+
+function Widget:IsShown()
+    return self.shown
+end
+
+function Widget:SetScript(script, handler)
+    self.scripts[script] = handler
+end
+
+function Widget:HookScript(script, handler)
+    self.hooks[script] = self.hooks[script] or {}
+    table.insert(self.hooks[script], handler)
+end
+
+function Widget:SetText(text)
+    self.text = text
+    if self.kind == "EditBox" then
+        self:fire("OnTextChanged", false)
+    end
+end
+
+function Widget:GetText()
+    return self.text
+end
+
+function Widget:SetEnabled(enabled)
+    self.enabled = enabled == true
+end
+
+function Widget:IsEnabled()
+    return self.enabled
+end
+
+function Widget:SetChecked(checked)
+    self.checked = checked == true
+end
+
+function Widget:GetChecked()
+    return self.checked
+end
+
+function Widget:LockHighlight()
+    self.highlighted = true
+end
+
+function Widget:UnlockHighlight()
+    self.highlighted = false
+end
+
+function Widget:SetTitle(title)
+    self.title = title
+end
+
+-- Calls with no effect on what tests check.
+for _, method in ipairs({
+    "SetMotionScriptsWhileDisabled",
+    "SetToplevel",
+    "SetMovable",
+    "SetResizable",
+    "SetClampedToScreen",
+    "SetResizeBounds",
+    "EnableMouse",
+    "RegisterForDrag",
+    "StartMoving",
+    "StopMovingOrSizing",
+    "SetAutoFocus",
+    "SetJustifyH",
+    "SetJustifyV",
+    "SetWordWrap",
+    "SetColorTexture",
+    "SetScrollChild",
+    "SetHeightToFit",
+}) do
+    Widget[method] = function() end
+end
+
+function Widget:GetStringHeight()
+    local _, lines = (self.text or ""):gsub("\n", "\n")
+    return 12 * (lines + 1)
+end
+
+function Widget:CreateFontString()
+    return newWidget(self.ui, "FontString", nil, self)
+end
+
+function Widget:CreateTexture()
+    return newWidget(self.ui, "Texture", nil, self)
+end
+
+-- Dropdowns (WowStyle1DropdownTemplate).
+function Widget:SetupMenu(generator)
+    self.generator = generator
+end
+
+function Widget:OverrideText(text)
+    self.text = text
+end
+
+-- PanelResizeButtonTemplate.
+function Widget:Init(target, minWidth, minHeight)
+    self.resizeTarget, self.minWidth, self.minHeight = target, minWidth, minHeight
+end
+
+function Widget:SetOnResizeStoppedCallback(callback)
+    self.resizeStopped = callback
+end
+
+-- WowScrollBoxList: rows are made for every element, as if all were visible.
+function Widget:SetDataProvider(provider)
+    self.provider = provider
+    self.rowFrames = self.rowFrames or {}
+    for index, element in ipairs(provider.items) do
+        local row = self.rowFrames[index]
+        if not row then
+            row = newWidget(self.ui, "Button", nil, self)
+            self.rowFrames[index] = row
+        end
+        row.shown = true
+        self.view.initializer(row, element)
+    end
+    for index = #provider.items + 1, #self.rowFrames do
+        self.rowFrames[index].shown = false
+    end
+end
+
+function Widget:ForEachFrame(callback)
+    for _, row in ipairs(self.rowFrames or {}) do
+        if row.shown then
+            callback(row)
+        end
+    end
+end
+
+function Widget:Click()
+    self:fire("OnClick", "LeftButton")
+end
+
+local TEMPLATE_PARTS = {
+    ButtonFrameTemplate = function(ui, widget)
+        widget.Inset = newWidget(ui, "Frame", nil, widget, "InsetFrameTemplate")
+        widget.CloseButton = newWidget(ui, "Button", nil, widget, "UIPanelCloseButton")
+    end,
+    UICheckButtonTemplate = function(_, widget)
+        widget.Text = widget:CreateFontString()
+    end,
+    UIPanelScrollFrameTemplate = function(ui, widget)
+        widget.ScrollBar = newWidget(ui, "Slider", nil, widget, "UIPanelScrollBarTemplate")
+    end,
+}
+
+-- A menu description that records what a dropdown's generator builds.
+local function newDescription(text, kind, isSelected, setSelected, data)
+    local description = {
+        text = text,
+        kind = kind,
+        isSelected = isSelected,
+        setSelected = setSelected,
+        data = data,
+        entries = {},
+    }
+    local function add(entryKind)
+        return function(self, entryText, first, second, entryData)
+            local entry
+            if entryKind == "button" then
+                entry = newDescription(entryText, entryKind, nil, first, nil)
+            else
+                entry = newDescription(entryText, entryKind, first, second, entryData)
+            end
+            self.entries[#self.entries + 1] = entry
+            return entry
+        end
+    end
+    description.CreateButton = add("button")
+    description.CreateCheckbox = add("checkbox")
+    description.CreateRadio = add("radio")
+    return description
+end
+
+-- The entries of a dropdown's menu as the player would see them when opening it.
+function FakeUI.menu(dropdown)
+    local root = newDescription(nil, "root")
+    dropdown.generator(dropdown, root)
+    return root
+end
+
+-- Finds a menu entry by its text along a path ("Dungeons", "Blackrock Depths").
+function FakeUI.entry(root, ...)
+    local current = root
+    for _, text in ipairs({ ... }) do
+        local found
+        for _, entry in ipairs(current.entries) do
+            if entry.text == text then
+                found = entry
+            end
+        end
+        assert(found, "no menu entry " .. tostring(text))
+        current = found
+    end
+    return current
+end
+
+function FakeUI.choose(entry)
+    entry.setSelected(entry.data)
+end
+
+function FakeUI.selected(entry)
+    return entry.isSelected(entry.data) == true
+end
+
+-- Adds the frame API to a client's globals. Frames with no template, name or parent stay with
+-- `plain` (the client's event frames). Returns the ui: created widgets, tooltip, whispers, invites.
+function FakeUI.install(globals, plain)
+    local ui = { created = {}, tooltip = {}, whispers = {}, invites = {}, searches = {} }
+    globals.CreateFrame = function(kind, name, parent, template)
+        if not template and not name and not parent and kind == "Frame" then
+            return plain()
+        end
+        local widget = newWidget(ui, kind, name, parent, template)
+        if name then
+            globals[name] = widget
+        end
+        if TEMPLATE_PARTS[template] then
+            TEMPLATE_PARTS[template](ui, widget)
+        end
+        return widget
+    end
+    globals.UIParent = newWidget(ui, "Frame", "UIParent")
+    globals.UIParent.width, globals.UIParent.height = 1920, 1080
+    globals.UISpecialFrames = {}
+    globals.ButtonFrameTemplate_HidePortrait = function(frame)
+        frame.portraitHidden = true
+    end
+    globals.GameTooltip = {
+        SetOwner = function(_, owner)
+            ui.tooltip = { owner = owner }
+        end,
+        SetText = function(_, text)
+            ui.tooltip[#ui.tooltip + 1] = text
+        end,
+        AddLine = function(_, text)
+            ui.tooltip[#ui.tooltip + 1] = text
+        end,
+        Show = function() end,
+        Hide = function()
+            ui.tooltip = {}
+        end,
+    }
+    globals.CreateScrollBoxListLinearView = function()
+        local view = {}
+        function view.SetElementExtent(self, extent)
+            self.extent = extent
+        end
+        function view.SetElementInitializer(self, frameType, initializer)
+            self.frameType, self.initializer = frameType, initializer
+        end
+        return view
+    end
+    globals.ScrollUtil = {
+        InitScrollBoxListWithScrollBar = function(box, bar, view)
+            box.view, box.bar = view, bar
+        end,
+    }
+    globals.CreateDataProvider = function(items)
+        return { items = items }
+    end
+    globals.ScrollBoxConstants = { RetainScrollPosition = true }
+    globals.CreateAtlasMarkup = function(atlas, width, height)
+        return string.format("|A:%s:%d:%d|a", atlas, width, height)
+    end
+    globals.RAID_CLASS_COLORS = {
+        WARRIOR = {
+            WrapTextInColorCode = function(_, text)
+                return "|cffc69b6d" .. text .. "|r"
+            end,
+        },
+    }
+    globals.LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior", PRIEST = "Priest" }
+    globals.UnitClass = function()
+        return "Priest", "PRIEST", 5
+    end
+    globals.ChatFrameUtil = globals.ChatFrameUtil or {}
+    globals.ChatFrameUtil.SendTellWithMessage = function(name, text)
+        ui.whispers[#ui.whispers + 1] = { name = name, text = text }
+    end
+    globals.C_PartyInfo = {
+        InviteUnit = function(name)
+            ui.invites[#ui.invites + 1] = name
+        end,
+    }
+    globals.C_LFGList = globals.C_LFGList or {}
+    globals.C_LFGList.Search = function(categoryID, ...)
+        ui.searches[#ui.searches + 1] = { categoryID, ... }
+    end
+
+    function ui.named(name)
+        return globals[name]
+    end
+
+    -- The first widget made from a template whose text (or label) matches.
+    function ui.find(template, text)
+        for _, widget in ipairs(ui.created) do
+            if widget.template == template and (text == nil or widget.text == text) then
+                return widget
+            end
+        end
+        return nil
+    end
+
+    function ui.all(template)
+        local out = {}
+        for _, widget in ipairs(ui.created) do
+            if widget.template == template then
+                out[#out + 1] = widget
+            end
+        end
+        return out
+    end
+
+    return ui
+end
+
+return FakeUI

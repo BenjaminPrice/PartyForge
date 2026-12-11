@@ -6,6 +6,7 @@
 ## Category: Group Finder
 ## X-License: MIT
 ## SavedVariables: PartyForgeDB
+## OptionalDeps: ElvUI, EllesmereUI
 
 Core\Namespace.lua
 Game\Access.lua
@@ -29,5 +30,9 @@ Discovery\OpenGroupSource.lua
 Discovery\NativeSource.lua
 Discovery\ChatSource.lua
 Discovery\RelaySource.lua
+UI\BrowserModel.lua
+UI\Skin.lua
+UI\BrowserWindow.lua
 Core\Boot.lua
+UI\Browser.lua
 Core\PublicApi.lua

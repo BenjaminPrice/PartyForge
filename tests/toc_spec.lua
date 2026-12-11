@@ -46,7 +46,7 @@ local function keysOf(tbl)
 end
 
 describe("PartyForge load", function()
-    it("exposes only the public API global", function()
+    it("exposes only the public API, its slash commands and its key binding names", function()
         local versions = {}
         local globals = loader.partyForgeGlobals({
             C_AddOns = {
@@ -62,24 +62,36 @@ describe("PartyForge load", function()
         assert.are.equal("PartyForge", ns.name)
         assert.are.equal("1.2.3", ns.version)
         assert.are.same({ "PartyForge:Version" }, versions)
-        assert.are.same({ "PartyForge" }, keysOf(env))
+        local names = keysOf(env)
+        table.sort(names)
+        assert.are.same({
+            "BINDING_HEADER_PARTYFORGE",
+            "BINDING_NAME_PARTYFORGE_TOGGLE",
+            "PartyForge",
+            "SLASH_PARTYFORGE1",
+            "SLASH_PARTYFORGE2",
+        }, names)
+        assert.are.equal("/pf", env.SLASH_PARTYFORGE1)
+        assert.are.equal("/partyforge", env.SLASH_PARTYFORGE2)
+        assert.are.equal("function", type(globals.SlashCmdList.PARTYFORGE))
         assert.are.same({
             version = "1.2.3",
             Access = ns.Access,
             Capabilities = ns.Capabilities,
             Catalog = env.PartyForge.Catalog,
             Discovery = env.PartyForge.Discovery,
+            UI = { toggle = ns.Browser.toggle, isShown = ns.Browser.isShown, skin = ns.Browser.skinStatus },
             OpenGroup = { status = ns.Boot.status, listings = ns.Boot.listings, ping = ns.Boot.ping },
         }, env.PartyForge)
         assert.are.same(
             { "byAlias", "get", "list", "matchable", "name" },
             (function()
-                local names = {}
+                local functions = {}
                 for name in pairs(env.PartyForge.Catalog) do
-                    names[#names + 1] = name
+                    functions[#functions + 1] = name
                 end
-                table.sort(names)
-                return names
+                table.sort(functions)
+                return functions
             end)()
         )
     end)
@@ -95,6 +107,11 @@ describe("toc.parse", function()
 end)
 
 describe("release package", function()
+    it("includes the key bindings file", function()
+        local files = toc.packageFiles("PartyForge")
+        assert.are.equal("PartyForge/Bindings.xml", files[#files])
+    end)
+
     it("contains only PartyForge files", function()
         for _, file in ipairs(toc.packageFiles("PartyForge")) do
             assert.is_truthy(file:match("^PartyForge/"), file)

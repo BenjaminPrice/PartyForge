@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="PARTYFORGE_TOGGLE" category="BINDING_HEADER_PARTYFORGE">
+		PartyForge.UI.toggle()
+	</Binding>
+</Bindings>
