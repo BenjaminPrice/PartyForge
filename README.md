@@ -22,14 +22,16 @@ At login PartyForge reads the activities the game's Group Finder offers (dungeon
 
 ## Discovered listings
 
-Every listing PartyForge hears about is kept in one store, in memory only, with OpenGroup as its first source. Each listing records:
+Every listing PartyForge hears about is kept in one store, in memory only. It has two sources: OpenGroup listings, and the results of searches you run in the game's own Group Finder. Each listing records:
 
 - what it is: a group, a player looking for a group, a warlock summon, or a battleground-queue offer or request;
 - its activities, named from the catalog, and the roles a group needs or a player plays (roles a listing doesn't state stay unknown);
 - the original title and note, telling apart a missing note, an empty one and a source that can't carry one;
 - how fresh it is, and whether it came from its leader or second-hand.
 
-Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(key)`, `revision()`). Filters cover kind, activity, source, role and level. Listings included only because a role or level range is unknown are flagged as uncertain.
+Group Finder results are read only when you search; PartyForge never searches by itself. Each search replaces the previous results, and results leave 5 minutes after their search. A one-person listing is a player looking for a group, with the roles they play; larger ones are groups, with each member's class, level and role. The game shows no title for these listings, so the title is marked unavailable. Inside dungeons and raids the game hides result details from addons; PartyForge then keeps the last readable results until they expire. A Group Finder result and an OpenGroup listing with the same leader and a shared activity are linked to each other, not merged.
+
+Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(key)`, `revision()`, `sources()`). Filters cover kind, activity, source, role and level. Listings included only because a role or level range is unknown are flagged as uncertain.
 
 ## Installation
 
@@ -60,8 +62,9 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 | `/pfdiag ping <Name>` / `party` / `raid` / `guild` | Sends a small addon message on the `PFDiag` prefix; other testers running the addon answer automatically. Records the send result and each reply's round-trip time |
 | `/pfdiag party` | Opens a panel of party actions (invite, leave, ready check and answers, role, accept and decline invites), each also available one second after the click where relevant. Records the game events that follow each action, plus incoming invites and ready checks while the panel has been opened |
 | `/pfdiag catalog` | Records the game's Group Finder catalog (categories, activity groups, activities with names, sizes, level ranges and difficulty) and its classes, specializations and roles, plus your own available roles (and whether the game treats them as suggestions), class and level |
-| `/pfdiag listings` | Shows the discovered listings: who, kind, activities, roles, title, note, age and source |
-| `/pfdiag listings log` | Records them without names or title and note text (statuses and lengths only) |
+| `/pfdiag listings` | Shows the discovered listings (who, kind, activities, roles, title, note, age and source) and each source's state: Group Finder results kept, time since the search, whether reading is paused, failed searches |
+| `/pfdiag listings log` | Records them and the source state without names or title and note text (statuses and lengths only) |
+| `/pfdiag search [category]` | Asks the game's Group Finder to search a category (2 = dungeons by default, 114 = raids) from the slash command, and records over 5 seconds whether the call ran, whether results or a failure came back, and any action the game blocked |
 | `/pfdiag og` | Shows the OpenGroup network state: shard, known users, listings, queue and message counts, ping replies |
 | `/pfdiag og log` | Records that state, without OpenGroup users' names or listing titles and notes |
 | `/pfdiag og ping <Name>` | Sends an OpenGroup ping; OpenGroup and PartyForge users reply |

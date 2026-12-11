@@ -74,7 +74,7 @@ describe("PartyForge Diagnostics commands", function()
         assert.are.same({}, world.db().entries)
         assert.are.equal(
             "PartyForge Diagnostics: commands: catalog, inventory, listings, native on|off|snapshot, ping, party, og, "
-                .. "opengroup on|off, status, clear",
+                .. "opengroup on|off, search [category], status, clear",
             world.printed[3]
         )
         assert.are.equal("PartyForge Diagnostics: usage: /pfdiag native on|off|snapshot", world.printed[4])
@@ -564,6 +564,12 @@ describe("Discovery readout", function()
             revision = function()
                 return 7
             end,
+            sources = function()
+                return {
+                    native = { searchedAt = 970, count = 3, paused = true, failures = 1 },
+                    opengroup = { count = 2 },
+                }
+            end,
         }
     end
 
@@ -575,6 +581,8 @@ describe("Discovery readout", function()
 
         assert.are.same({
             "PartyForge Diagnostics: 2 listings",
+            "PartyForge Diagnostics: native: 3 from a search 30s ago (paused: results unreadable here), "
+                .. "1 failed searches; opengroup: 2",
             'PartyForge Diagnostics:   Og Lead: group, Blackrock Depths, needs healer; title empty; note "last spot"; '
                 .. "12s old, opengroup",
             'PartyForge Diagnostics:   Solo Guy: player, no activity, plays not stated; title "Anything"; '
@@ -590,6 +598,7 @@ describe("Discovery readout", function()
 
         local entry = world.entries("discovery")[1].data
         assert.are.equal(7, entry.revision)
+        assert.are.same({ searchedAt = 970, count = 3, paused = true, failures = 1 }, entry.sources.native)
         assert.are.same({
             source = "opengroup",
             kind = "group",
@@ -606,5 +615,94 @@ describe("Discovery readout", function()
         assert.is_false(containsText(world.db(), "Og Lead"))
         assert.is_false(containsText(world.db(), "Relay Er"))
         assert.is_false(containsText(world.db(), "last spot"))
+    end)
+end)
+
+describe("Group Finder search test", function()
+    local function withSearch(world, behaviour)
+        world.searches = {}
+        world.globals.C_LFGList.Search = function(...)
+            world.searches[#world.searches + 1] = { ... }
+            if behaviour == "error" then
+                error("blocked by the game")
+            end
+        end
+        world.globals.C_LFGList.GetSearchResults = function()
+            return 2, { 11, 12 }
+        end
+    end
+
+    it("searches the dungeon category by default and records results", function()
+        local world = harness.new()
+        withSearch(world)
+
+        world.slash("search")
+        world.fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        world.advance(5)
+
+        assert.are.same({ { 2, 0, 0 } }, world.searches)
+        local entry = world.entries("native-search")[1].data
+        assert.are.same({ category = 2, call = "made", outcome = "results", results = 2, blocked = {} }, entry)
+        assert.are.equal(
+            "PartyForge Diagnostics: search test: call made, results (2 results), 0 blocked",
+            world.lastPrinted()
+        )
+        assert.are.equal(0, #world.entries("native"))
+    end)
+
+    it("records blocked actions, failures and call errors for a chosen category", function()
+        local world = harness.new()
+        withSearch(world, "error")
+
+        world.slash("search 114")
+        world.fire("ADDON_ACTION_BLOCKED", "PartyForge_Diagnostics", "C_LFGList.Search()")
+        world.fire("LFG_LIST_SEARCH_FAILED")
+        world.advance(5)
+
+        local entry = world.entries("native-search")[1].data
+        assert.are.equal(114, entry.category)
+        assert.are.equal("error", entry.call)
+        assert.is_truthy(entry.error:find("blocked by the game", 1, true))
+        assert.are.equal("failed", entry.outcome)
+        assert.are.same({
+            { event = "ADDON_ACTION_BLOCKED", addon = "PartyForge_Diagnostics", action = "C_LFGList.Search()" },
+        }, entry.blocked)
+    end)
+
+    it("waits for an answer, runs one test at a time and stops listening afterwards", function()
+        local world = harness.new()
+        withSearch(world)
+
+        world.slash("search")
+        world.slash("search")
+        assert.are.equal("PartyForge Diagnostics: a search test is already running", world.lastPrinted())
+        world.advance(4.9)
+        assert.are.equal(0, #world.entries("native-search"))
+        world.advance(0.2)
+
+        assert.are.equal("no answer", world.entries("native-search")[1].data.outcome)
+        for _, event in ipairs({
+            "ADDON_ACTION_BLOCKED",
+            "ADDON_ACTION_FORBIDDEN",
+            "LFG_LIST_SEARCH_FAILED",
+            "LFG_LIST_SEARCH_RESULTS_RECEIVED",
+        }) do
+            assert.is_nil(world.eventFrame.events[event], event)
+        end
+        assert.are.equal(1, #world.searches)
+    end)
+
+    it("still captures native results during a test when capture is on", function()
+        local world = harness.new()
+        withSearch(world)
+
+        world.slash("native on")
+        world.slash("search")
+        world.fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        world.advance(5)
+        world.fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+
+        assert.are.equal(2, #world.entries("native"))
+        assert.are.equal("results", world.entries("native-search")[1].data.outcome)
     end)
 end)
