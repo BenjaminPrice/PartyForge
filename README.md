@@ -44,7 +44,7 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 | `/pfdiag native snapshot` | Records the same information for the group browser's current results immediately |
 | `/pfdiag ping <Name>` / `party` / `raid` / `guild` | Sends a small addon message on the `PFDiag` prefix; other testers running the addon answer automatically. Records the send result and each reply's round-trip time |
 | `/pfdiag party` | Opens a panel of party actions (invite, leave, ready check and answers, role, accept and decline invites), each also available one second after the click where relevant. Records the game events that follow each action, plus incoming invites and ready checks while the panel has been opened |
-| `/pfdiag catalog` | Records the game's Group Finder catalog (categories, activity groups, activities with names, sizes, level ranges and difficulty) and its classes, specializations and roles, plus your own available roles, class and level |
+| `/pfdiag catalog` | Records the game's Group Finder catalog (categories, activity groups, activities with names, sizes, level ranges and difficulty) and its classes, specializations and roles, plus your own available roles (and whether the game treats them as suggestions), class and level |
 | `/pfdiag og` | Shows the OpenGroup network state: shard, known users, listings, queue and message counts, ping replies |
 | `/pfdiag og log` | Records that state, without OpenGroup users' names or listing titles and notes |
 | `/pfdiag og ping <Name>` | Sends an OpenGroup ping; OpenGroup and PartyForge users reply |

@@ -54,16 +54,19 @@ local function catalogGlobals(overrides)
         end,
         C_CreatureInfo = {
             GetClassInfo = function(id)
-                local files = { "WARRIOR", "PRIEST" }
-                return { className = files[id]:lower(), classFile = files[id], classID = id }
+                local files = { [1] = "WARRIOR", [3] = "DRUID" }
+                return files[id] and { className = files[id]:lower(), classFile = files[id], classID = id }
             end,
         },
         GetNumSpecializationsForClassID = function(id)
             return id == 1 and 2 or 1
         end,
         GetSpecializationInfoForClassID = function(classID, index)
-            local roles = { { "DAMAGER", "TANK" }, { "HEALER" } }
+            local roles = { [1] = { "DAMAGER", "TANK" }, [3] = { "HEALER" } }
             return classID * 10 + index, "Spec " .. index, "", 0, roles[classID][index], false, false
+        end,
+        AreClassRolesSoftSuggestions = function()
+            return false
         end,
         UnitGetAvailableRoles = function()
             return true, false, true
@@ -109,7 +112,8 @@ describe("/pfdiag catalog", function()
             { "DAMAGER", "TANK" },
             { data.classes.items[1].specs[1].role, data.classes.items[1].specs[2].role }
         )
-        assert.are.equal("PRIEST", data.classes.items[2].fields.classFile)
+        assert.are.equal("DRUID", data.classes.items[2].fields.classFile)
+        assert.are.equal(3, data.classes.items[2].id)
         assert.are.same({
             rolesStatus = "AVAILABLE",
             classStatus = "AVAILABLE",
@@ -120,6 +124,7 @@ describe("/pfdiag catalog", function()
             classFile = "WARRIOR",
             classID = 1,
             level = 58,
+            rolesAreSuggestions = false,
         }, data.player)
         assert.is_false(data.truncated)
     end)
@@ -132,6 +137,7 @@ describe("/pfdiag catalog", function()
         local data = captured(world)
         assert.are.equal("MISSING", data.categories.status)
         assert.are.equal("MISSING", data.classes.status)
+        assert.are.equal("MISSING", data.player.rolesAreSuggestions)
         assert.are.equal(
             "PartyForge Diagnostics: catalog recorded: 0 categories, 0 activities, 0 classes; "
                 .. "open the Group Finder once and run it again",

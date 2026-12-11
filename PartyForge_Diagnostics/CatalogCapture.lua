@@ -9,6 +9,7 @@ local CatalogCapture = {
     MAX_GROUPS = 200,
     MAX_ACTIVITIES = 500,
     MAX_CLASSES = 50,
+    MAX_CLASS_ID = 50,
     MAX_SPECS = 8,
 }
 ns.CatalogCapture = CatalogCapture
@@ -193,8 +194,16 @@ local function captureClasses(reader, data)
         return
     end
     data.classes.count = count.value
-    for classID = 1, math.min(count.value, CatalogCapture.MAX_CLASSES) do
-        data.classes.items[#data.classes.items + 1] = captureClass(reader, classID)
+    -- Class ids have gaps (classes a client does not have), so scan ids until all are found.
+    local wanted = math.min(count.value, CatalogCapture.MAX_CLASSES)
+    for classID = 1, CatalogCapture.MAX_CLASS_ID do
+        if #data.classes.items >= wanted then
+            break
+        end
+        local class = captureClass(reader, classID)
+        if class.status == AVAILABLE then
+            data.classes.items[#data.classes.items + 1] = class
+        end
     end
     data.truncated = data.truncated or count.value > CatalogCapture.MAX_CLASSES
 end
@@ -203,7 +212,12 @@ local function capturePlayer(reader, data)
     local roles = reader:call(nil, "UnitGetAvailableRoles", "player")
     local class = reader:call(nil, "UnitClass", "player")
     local level = reader:call(nil, "UnitLevel", "player")
+    local soft = reader:call(nil, "AreClassRolesSoftSuggestions")
     data.player = { rolesStatus = roles.status, classStatus = class.status, levelStatus = level.status }
+    data.player.rolesAreSuggestions = soft.status
+    if soft.status == AVAILABLE then
+        data.player.rolesAreSuggestions = soft.value
+    end
     if roles.status == AVAILABLE then
         data.player.tank, data.player.healer, data.player.damage = roles.values[1], roles.values[2], roles.values[3]
     end
