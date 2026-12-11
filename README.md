@@ -2,6 +2,16 @@
 
 A Dungeon Finder and Party Finder addon for WoW Forever. It is in early development and has no user-facing features yet.
 
+## OpenGroup network
+
+PartyForge takes part in the [OpenGroup](https://github.com/openmap-world/opengroup) addon network without OpenGroup being installed. It speaks OpenGroup's message format as its own client, identifying itself as `PartyForge-<version>` (cut to the 16 characters OpenGroup reads) and protocol level 0.6.2. It exchanges invisible addon whispers on the `OpenGroup` prefix:
+
+- a hello to known OpenGroup users, the guild and the party or raid at login, and to the party when it changes;
+- a hello to online friends, players you whisper with and players other OpenGroup users introduce, each at most once per 30 minutes;
+- answers to hellos and pings, and introductions of up to 20 known users.
+
+Sending is limited to a burst of 8 messages, then one per second; each sender gets a burst of 20 incoming messages, then one per second. Known users (name, shard, level, version, last heard) are kept for up to a week, at most 600, in `SavedVariables/PartyForge.lua`. "No player named …" lines caused by these whispers are hidden. When OpenGroup is installed too, PartyForge only listens.
+
 ## Installation
 
 Copy the `PartyForge` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
@@ -30,11 +40,14 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 | `/pfdiag native snapshot` | Records the same information for the group browser's current results immediately |
 | `/pfdiag ping <Name>` / `party` / `raid` / `guild` | Sends a small addon message on the `PFDiag` prefix; other testers running the addon answer automatically. Records the send result and each reply's round-trip time |
 | `/pfdiag party` | Opens a panel of party actions (invite, leave, ready check and answers, role, accept and decline invites), each also available one second after the click where relevant. Records the game events that follow each action, plus incoming invites and ready checks while the panel has been opened |
+| `/pfdiag og` | Shows the OpenGroup network state: shard, known users, queue and message counts, ping replies |
+| `/pfdiag og log` | Records that state, without OpenGroup users' names |
+| `/pfdiag og ping <Name>` | Sends an OpenGroup ping; OpenGroup and PartyForge users reply |
 | `/pfdiag opengroup on` / `off` | Counts messages received on the `OpenGroup` prefix by type, size and channel, without content or senders |
 | `/pfdiag status` | Shows the number of stored entries |
 | `/pfdiag clear` | Deletes stored entries |
 
-Nothing runs until you type a command. The addon never searches, posts chat or performs party actions on its own; it only sends `PFDiag` addon messages for pings and their automatic replies. Entries include tester character names from pings, invites and ready checks. Group browser captures keep no player names, GUIDs or locations, and only the length of listing titles and notes. Up to 200 entries are kept in `WTF/Account/<account>/SavedVariables/PartyForge_Diagnostics.lua`, written when you log out or `/reload`.
+The diagnostics addon does nothing until you type a command. It never searches, posts chat or performs party actions on its own; it only sends `PFDiag` addon messages for pings and their automatic replies. Entries include tester character names from pings, invites and ready checks. Group browser captures keep no player names, GUIDs or locations, and only the length of listing titles and notes. Up to 200 entries are kept in `WTF/Account/<account>/SavedVariables/PartyForge_Diagnostics.lua`, written when you log out or `/reload`.
 
 ## License
 

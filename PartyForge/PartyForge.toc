@@ -5,9 +5,18 @@
 ## Version: 0.1.0-dev
 ## Category: Group Finder
 ## X-License: MIT
+## SavedVariables: PartyForgeDB
 
 Core\Namespace.lua
 Game\Access.lua
 Game\Capabilities.lua
+Game\Player.lua
+Game\Shard.lua
+Game\Social.lua
+Network\SendQueue.lua
+Network\InboundBudget.lua
 Interop\OpenGroupCodec.lua
+Interop\OpenGroupPeers.lua
+Interop\OpenGroupNode.lua
+Core\Boot.lua
 Core\PublicApi.lua

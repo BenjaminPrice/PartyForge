@@ -73,7 +73,7 @@ describe("PartyForge Diagnostics commands", function()
 
         assert.are.same({}, world.db().entries)
         assert.are.equal(
-            "PartyForge Diagnostics: commands: inventory, native on|off|snapshot, ping, party, "
+            "PartyForge Diagnostics: commands: inventory, native on|off|snapshot, ping, party, og, "
                 .. "opengroup on|off, status, clear",
             world.printed[3]
         )
@@ -378,5 +378,82 @@ describe("Diagnostics log", function()
 
         assert.are.same({ { index = 3 }, { index = 4 }, { index = 5 } }, db.entries)
         assert.are.equal(3, log:count())
+    end)
+end)
+
+describe("OpenGroup network readout", function()
+    local function status()
+        return {
+            passive = false,
+            shard = 47,
+            peerCount = 2,
+            queued = 1,
+            peers = {
+                { name = "Og User", shard = 12, level = 58, seen = 1, version = "0.6.3-beta", live = true },
+                { name = "Gone User", shard = 3, level = 60, seen = 1, live = false },
+            },
+            sent = { sent = 4, refused = 1, throttled = 0, overflow = 0 },
+            received = { received = 6, malformed = 1, overBudget = 0 },
+            failures = { count = 0 },
+            pings = { { name = "Partner", shard = 12, seconds = 0.42 } },
+        }
+    end
+
+    local function withNode(world, pinged)
+        world.globals.PartyForge.OpenGroup = {
+            status = status,
+            ping = function(name)
+                pinged[#pinged + 1] = name
+                return "token"
+            end,
+        }
+    end
+
+    it("says when the network has not started", function()
+        local world = harness.new()
+
+        world.slash("og")
+
+        assert.are.equal("PartyForge Diagnostics: OpenGroup network not started yet", world.lastPrinted())
+    end)
+
+    it("prints counts, peers and ping replies", function()
+        local world = harness.new()
+        withNode(world, {})
+
+        world.slash("og")
+
+        assert.are.same({
+            "PartyForge Diagnostics: OpenGroup network: shard 47, 2 peers, 1 queued",
+            "PartyForge Diagnostics:   sent 4, refused 1, throttled 0, dropped 0; "
+                .. "received 6, malformed 1, over budget 0, errors 0",
+            "PartyForge Diagnostics:   Og User: shard 12, level 58, 0.6.3-beta",
+            "PartyForge Diagnostics:   Gone User: shard 3, level 60, version unknown, offline",
+            "PartyForge Diagnostics:   ping reply from Partner on shard 12 in 0.4s",
+        }, world.printed)
+    end)
+
+    it("logs a snapshot without OpenGroup users' names", function()
+        local world = harness.new()
+        withNode(world, {})
+
+        world.slash("og log")
+
+        local entry = world.entries("opengroup-node")[1]
+        assert.are.equal(2, entry.data.peerCount)
+        assert.are.same({ shard = 12, level = 58, version = "0.6.3-beta", live = true }, entry.data.peers[1])
+        assert.is_nil(entry.data.peers[1].name)
+    end)
+
+    it("pings a named player and explains usage", function()
+        local world = harness.new()
+        local pinged = {}
+        withNode(world, pinged)
+
+        world.slash("og ping Og User")
+        world.slash("og ping")
+
+        assert.are.same({ "Og User" }, pinged)
+        assert.are.equal("PartyForge Diagnostics: usage: /pfdiag og [log|ping <Name>]", world.lastPrinted())
     end)
 end)

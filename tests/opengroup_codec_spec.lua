@@ -2,13 +2,7 @@ local loader = require("support.addon_loader")
 
 local Codec = loader.load("PartyForge", loader.partyForgeGlobals()).OpenGroupCodec
 
-local function loadUpstream()
-    local chunk = assert(loadfile("tests/fixtures/opengroup/Proto.lua"))
-    setfenv(chunk, setmetatable({}, { __index = _G }))
-    return chunk()
-end
-
-local Upstream = loadUpstream()
+local Upstream = require("support.opengroup_upstream")
 
 local function copy(value)
     if type(value) ~= "table" then
