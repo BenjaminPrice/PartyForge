@@ -191,4 +191,56 @@ describe("PartyForge boot", function()
         assert.is_string(token)
         assert.are.equal("Bo Dax", ji.api().OpenGroup.status().pings[1].name)
     end)
+
+    it("passes an OpenGroup leader's listing on to other PartyForge users, who check with the leader", function()
+        local world = GameWorld.new()
+        local ji = world.client(horde("Ji", "Unit", { guild = "Forge" }))
+        local bo = world.client(horde("Bo", "Dax", { guild = "Forge" }))
+        local toLeader = {}
+        world.external["Og Lead"] = function(message)
+            toLeader[#toLeader + 1] = message
+        end
+        world.loginAll()
+        world.advance(15)
+        local listing = Upstream.listing({
+            leader = "Og Lead",
+            seq = 3,
+            shard = 12,
+            level = 58,
+            size = 2,
+            age = 0,
+            hops = 0,
+            class = "PRIEST",
+            need = 5,
+            cat = 2,
+            acts = { 1234 },
+            title = "Scholo",
+            note = "",
+        })
+
+        ji.fire("CHAT_MSG_ADDON", "OpenGroup", listing, "WHISPER", "Og Lead")
+        world.advance(2)
+
+        local seenByJi = ji.api().OpenGroup.listings()
+        assert.are.equal(1, #seenByJi)
+        assert.are.equal("Scholo", seenByJi[1].title)
+        assert.is_false(seenByJi[1].unconfirmed)
+        local seenByBo = bo.api().OpenGroup.listings()
+        assert.are.equal("Og Lead", seenByBo[1].leader)
+        assert.are.equal(1, seenByBo[1].hops)
+        assert.is_true(seenByBo[1].unconfirmed)
+        local kind = Upstream.parse(toLeader[1])
+        assert.are.equal("H1", kind)
+
+        bo.fire("CHAT_MSG_ADDON", "OpenGroup", listing, "WHISPER", "Og Lead")
+        assert.is_false(bo.api().OpenGroup.listings()[1].unconfirmed)
+        assert.are.equal(1, ji.api().OpenGroup.status().listingCount)
+    end)
+
+    it("has no listings before login", function()
+        local world = GameWorld.new()
+        local ji = world.client(horde("Ji", "Unit"))
+
+        assert.is_nil(ji.api().OpenGroup.listings())
+    end)
 end)

@@ -12,11 +12,14 @@ local Node = {
     MISS_WINDOW = 30,
     MAX_PENDING_PINGS = 20,
     MAX_PING_RESULTS = 10,
+    RELAY_TARGETS = 3,
+    KNOWN_LISTINGS_ON_HELLO = 5,
 }
 ns.OpenGroupNode = Node
 
 local Codec = ns.OpenGroupCodec
 local SendQueue = ns.SendQueue
+local Listings = ns.OpenGroupListings
 
 local GROUP_DISTRIBUTIONS = { GUILD = true, PARTY = true, RAID = true }
 
@@ -25,10 +28,10 @@ Methods.__index = Methods
 
 -- deps:
 --   now() wall-clock seconds; clock() precise seconds
---   queue (SendQueue); budget (InboundBudget); peers (OpenGroupPeers)
+--   queue (SendQueue); budget (InboundBudget); peers (OpenGroupPeers); listings (OpenGroupListings)
 --   broadcast(message, distribution); shard(); level(); clientVersion
 --   isMe(name); short(name); isIgnored(name); inGuild(); groupDistribution() -> "PARTY"|"RAID"|nil
---   newToken(); passive (true when OpenGroup itself is loaded: listen only)
+--   newToken(); random(n) -> 1..n; passive (true when OpenGroup itself is loaded: listen only)
 function Node.new(deps)
     return setmetatable({
         deps = deps,
@@ -40,7 +43,7 @@ function Node.new(deps)
         lastShard = nil,
         shardToldAt = nil,
         groupHelloAt = nil,
-        stats = { received = 0, malformed = 0, overBudget = 0, ignored = 0, kinds = {}, probes = {} },
+        stats = { received = 0, malformed = 0, overBudget = 0, ignored = 0, relayed = 0, kinds = {}, probes = {} },
     }, Methods)
 end
 
@@ -106,6 +109,48 @@ function Methods:sharePeers(to, toShard)
     end
 end
 
+-- Live peers to pass a listing or delist to: other shards than the listing's first, never the sender
+-- or the leader, shuffled within each group.
+function Methods:relayTargets(listing, sender)
+    local far, near = {}, {}
+    for _, name in ipairs(self.deps.peers:recent(ns.OpenGroupPeers.MAX, true, self:excluded())) do
+        if name ~= sender and name ~= listing.leader then
+            local group = self.deps.peers:get(name).shard ~= listing.shard and far or near
+            group[#group + 1] = name
+        end
+    end
+    local out = {}
+    for _, group in ipairs({ far, near }) do
+        table.sort(group)
+        for index = #group, 2, -1 do
+            local swap = self.deps.random(index)
+            group[index], group[swap] = group[swap], group[index]
+        end
+        for _, name in ipairs(group) do
+            if #out >= Node.RELAY_TARGETS then
+                return out
+            end
+            out[#out + 1] = name
+        end
+    end
+    return out
+end
+
+function Methods:relay(message, listing, sender)
+    for _, name in ipairs(self:relayTargets(listing, sender)) do
+        if self:send(name, message) then
+            self.stats.relayed = self.stats.relayed + 1
+        end
+    end
+end
+
+function Methods:sendKnownListings(to)
+    local listings = self.deps.listings
+    for _, listing in ipairs(listings:fresh(Node.KNOWN_LISTINGS_ON_HELLO, to)) do
+        self:send(to, Codec.encode.listing(listings:forwardCopy(listing)))
+    end
+end
+
 function Methods:learnPeer(sender, data)
     local isNew = self.deps.peers:get(sender) == nil
     self.deps.peers:add(sender, data.shard, data.level, data.clientVersion)
@@ -124,6 +169,7 @@ function handlers:H1(data, sender)
     end
     self.answeredAt[sender] = now
     self:send(sender, self:answerMessage())
+    self:sendKnownListings(sender)
     self:sharePeers(sender, data.shard)
 end
 
@@ -163,6 +209,35 @@ function handlers:Q1(data, sender)
     self.deps.peers:add(sender, data.shard)
 end
 
+function handlers:L1(listing, sender)
+    if self.deps.peers:get(sender) then
+        self.deps.peers:touch(sender)
+    else
+        self.deps.peers:add(sender)
+    end
+    if self.deps.isMe(listing.leader) or self.deps.isIgnored(listing.leader) then
+        return
+    end
+    -- From the leader: the name the game reports for the sender is the reliable spelling.
+    if listing.hops == 0 then
+        listing.leader = sender
+    end
+    local stored, askLeader = self.deps.listings:observe(listing, sender)
+    if askLeader then
+        self:send(stored.leader, self:helloMessage(), SendQueue.SLOW)
+    end
+    if stored and stored.hops < Listings.MAX_HOPS then
+        self:relay(Codec.encode.listing(self.deps.listings:forwardCopy(stored)), stored, sender)
+    end
+end
+
+function handlers:U1(data, sender, message)
+    local removed = self.deps.listings:remove(data.leader, data.seq, sender)
+    if removed and data.seq > 0 then
+        self:relay(message, removed, sender)
+    end
+end
+
 function Methods:receive(message, distribution, sender)
     if type(message) ~= "string" or type(sender) ~= "string" or sender == "" or self.deps.isMe(sender) then
         return
@@ -191,7 +266,7 @@ function Methods:receive(message, distribution, sender)
     self.stats.kinds[kind] = (self.stats.kinds[kind] or 0) + 1
     local handler = handlers[kind]
     if handler then
-        handler(self, data, sender)
+        handler(self, data, sender, message)
     end
 end
 
@@ -291,6 +366,7 @@ function Methods:tick()
     local now = self.deps.now()
     self.deps.peers:prune()
     self.deps.budget:prune()
+    self.deps.listings:expire()
     forgetOlderThan(self.answeredAt, now, 2 * Node.ANSWER_GAP)
     forgetOlderThan(self.sentTo, now, Node.MISS_WINDOW)
     forgetOlderThan(self.probed, now, Node.PROBE_GAP)
@@ -332,5 +408,7 @@ function Methods:status(maxPeers)
         lastRefusal = queue.lastRefusal,
         received = copy(self.stats),
         pings = copy(self.pingResults),
+        listingCount = self.deps.listings:count(),
+        listingStats = copy(self.deps.listings.stats),
     }
 end

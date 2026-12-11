@@ -17,6 +17,7 @@ Network\SendQueue.lua
 Network\InboundBudget.lua
 Interop\OpenGroupCodec.lua
 Interop\OpenGroupPeers.lua
+Interop\OpenGroupListings.lua
 Interop\OpenGroupNode.lua
 Core\Boot.lua
 Core\PublicApi.lua

@@ -129,6 +129,7 @@ local function onAddonMessage(prefix, text, distribution, sender)
 end
 
 local OG_PEERS_SHOWN = 5
+local OG_LISTINGS_SHOWN = 5
 
 local function describePeer(peer)
     return string.format(
@@ -141,13 +142,31 @@ local function describePeer(peer)
     )
 end
 
-local function reportNode(status)
+local function describeListing(listing)
+    local what = listing.title
+    if not what or what == "" then
+        what = "activity " .. tostring(listing.activities[1] or "?")
+    end
+    return string.format(
+        "  %s: %s, shard %d, %d in group, %ds old, %d hops%s",
+        listing.leader,
+        what,
+        listing.shard,
+        listing.size,
+        listing.age,
+        listing.hops,
+        listing.unconfirmed and ", unconfirmed" or ""
+    )
+end
+
+local function reportNode(status, listings)
     report(
         string.format(
-            "OpenGroup network%s: shard %d, %d peers, %d queued",
+            "OpenGroup network%s: shard %d, %d peers, %d listings, %d queued",
             status.passive and " (listening only: OpenGroup is loaded)" or "",
             status.shard,
             status.peerCount,
+            status.listingCount,
             status.queued
         )
     )
@@ -164,21 +183,56 @@ local function reportNode(status)
             status.failures.count
         )
     )
+    local counts = status.listingStats
+    report(
+        string.format(
+            "  listings: %d kept, %d stale, %d relayed, %d delisted, %d expired, %d unconfirmed dropped",
+            counts.stored,
+            counts.stale,
+            status.received.relayed,
+            counts.delisted,
+            counts.expired,
+            counts.unconfirmedDropped
+        )
+    )
     for index = 1, math.min(OG_PEERS_SHOWN, #status.peers) do
         report(describePeer(status.peers[index]))
+    end
+    for index = 1, math.min(OG_LISTINGS_SHOWN, #listings) do
+        report(describeListing(listings[index]))
     end
     for _, reply in ipairs(status.pings) do
         report(string.format("  ping reply from %s on shard %d in %.1fs", reply.name, reply.shard, reply.seconds))
     end
 end
 
--- OpenGroup users are not testers: the log keeps their shard, level and version, not their names.
-local function withoutPeerNames(status)
+local function textLength(text)
+    return text and #text or nil
+end
+
+-- OpenGroup users are not testers: the log keeps their shard, level and version, not their names,
+-- and the shape of their listings, not who leads them or what the title and note say.
+local function withoutNames(status, listings)
     local peers = {}
     for index, peer in ipairs(status.peers) do
         peers[index] = { shard = peer.shard, level = peer.level, version = peer.version, live = peer.live }
     end
     status.peers = peers
+    status.listings = {}
+    for index, listing in ipairs(listings) do
+        status.listings[index] = {
+            shard = listing.shard,
+            category = listing.category,
+            activityCount = #listing.activities,
+            size = listing.size,
+            need = listing.need,
+            hops = listing.hops,
+            age = listing.age,
+            unconfirmed = listing.unconfirmed,
+            titleLength = textLength(listing.title),
+            noteLength = textLength(listing.note),
+        }
+    end
     return status
 end
 
@@ -191,9 +245,9 @@ local function openGroupNode(argument)
     local action, target = argument:match("^(%S*)%s*(.-)$")
     action = action:lower()
     if action == "" then
-        reportNode(status)
+        reportNode(status, PartyForge.OpenGroup.listings())
     elseif action == "log" then
-        record("opengroup-node", withoutPeerNames(status))
+        record("opengroup-node", withoutNames(status, PartyForge.OpenGroup.listings()))
         report("OpenGroup network snapshot recorded")
     elseif action == "ping" and target ~= "" then
         local token = PartyForge.OpenGroup.ping(target)
