@@ -73,7 +73,7 @@ describe("PartyForge Diagnostics commands", function()
 
         assert.are.same({}, world.db().entries)
         assert.are.equal(
-            "PartyForge Diagnostics: commands: inventory, native on|off|snapshot, ping, party, og, "
+            "PartyForge Diagnostics: commands: catalog, inventory, native on|off|snapshot, ping, party, og, "
                 .. "opengroup on|off, status, clear",
             world.printed[3]
         )
