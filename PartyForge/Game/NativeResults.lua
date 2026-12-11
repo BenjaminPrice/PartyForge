@@ -3,7 +3,7 @@ local _, ns = ...
 -- Reads the game's Group Finder search results. Any secret value pauses the whole read: nothing
 -- secret is copied, and a partial read is never mistaken for the full result set.
 local NativeResults = {
-    MAX_RESULTS = 100,
+    MAX_RESULTS = 250,
     MAX_MEMBERS = 40,
 }
 ns.NativeResults = NativeResults

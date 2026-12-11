@@ -166,9 +166,9 @@ describe("NativeSource", function()
         assert.are.equal(1, world.source:status().failures)
     end)
 
-    it("reads at most 100 results", function()
+    it("reads at most 250 results", function()
         local many = {}
-        for id = 1, 101 do
+        for id = 1, 251 do
             many[id] = { id = id, activityIDs = { 811 }, members = { member("MAGE", 55, "DAMAGER") } }
         end
         local world = newWorld(many)
@@ -176,8 +176,8 @@ describe("NativeSource", function()
         local status, results = NativeResults.readAll(world.reader)
 
         assert.are.equal("ok", status)
-        assert.are.equal(100, #results)
-        assert.are.equal(100, NativeResults.MAX_RESULTS)
+        assert.are.equal(250, #results)
+        assert.are.equal(250, NativeResults.MAX_RESULTS)
     end)
 
     it("reads nothing without search results", function()
