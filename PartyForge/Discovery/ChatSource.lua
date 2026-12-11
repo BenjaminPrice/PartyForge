@@ -66,6 +66,7 @@ function Methods:expire()
     end
 end
 
+-- count includes posts relayed from other shards.
 function Methods:status()
     return { count = self.deps.store:countSource(ChatSource.SOURCE) }
 end

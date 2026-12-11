@@ -10,7 +10,8 @@ PartyForge takes part in the [OpenGroup](https://github.com/openmap-world/opengr
 - a hello to online friends, players you whisper with and players other OpenGroup users introduce, each at most once per 30 minutes;
 - a hello to players of your faction you mouse over or whose nameplates appear (outside instances, never in combat, one every 2 seconds, each once per session), to authors of group posts in LookingForGroup, Trade, General and World chat, and to up to 15 names from a /who you run (PartyForge never runs /who itself). Only the author's name and whether the line looks like a group post are used; chat text is not kept;
 - answers to hellos and pings, and introductions of up to 20 known users;
-- group listings from OpenGroup users, passed on as OpenGroup does: each new or refreshed listing goes to up to 3 known users (other shards first) for at most two hops, and up to 5 fresh listings go to anyone who says hello.
+- group listings from OpenGroup users, passed on as OpenGroup does: each new or refreshed listing goes to up to 3 known users (other shards first) for at most two hops, and up to 5 fresh listings go to anyone who says hello;
+- digests from OpenGroup users who report other shards: those shards' Group Finder groups and LookingForGroup posts. These are received only; PartyForge does not report its own shard.
 
 Listings are kept in memory only: up to 300, each for 5 minutes after its leader last sent it. A listing that arrives second-hand gets a hello to its leader and is dropped after a minute unless the leader confirms it. Removals (delists) are applied and passed on the same way. PartyForge does not publish listings of its own yet.
 
@@ -22,7 +23,7 @@ At login PartyForge reads the activities the game's Group Finder offers (dungeon
 
 ## Discovered listings
 
-Every listing PartyForge hears about is kept in one store, in memory only. It has three sources: OpenGroup listings, the results of searches you run in the game's own Group Finder, and group posts in the LookingForGroup, Trade, General and World channels. Each listing records:
+Every listing PartyForge hears about is kept in one store, in memory only. Its sources are OpenGroup listings, the results of searches you run in the game's own Group Finder, group posts in the LookingForGroup, Trade, General and World channels, and what OpenGroup users on other shards report of their own shard's Group Finder and LookingForGroup chat. Each listing records:
 
 - what it is: a group, a player looking for a group, a warlock summon, or a battleground-queue offer or request;
 - its activities, named from the catalog, and the roles a group needs or a player plays (roles a listing doesn't state stay unknown);
@@ -32,6 +33,8 @@ Every listing PartyForge hears about is kept in one store, in memory only. It ha
 Group Finder results are read only when you search; PartyForge never searches by itself. Each search replaces the previous results, and results leave 5 minutes after their search. A one-person listing is a player looking for a group, with the roles they play; larger ones are groups, with each member's class, level and role. The game shows no title for these listings, so the title is marked unavailable. Inside dungeons and raids the game hides result details from addons; PartyForge then keeps the last readable results until they expire. A Group Finder result and an OpenGroup listing with the same leader and a shared activity are linked to each other, not merged.
 
 Group posts in chat are read with the same rules OpenGroup uses: whether the author seeks players or a group, the activities named (the game's own names or common shorthand; a name that means several, such as "DM", is narrowed to the ones that suit your level), the roles asked for or played, the group size ("3/5", "LF2M") and level ranges ("50+", "48-52"). Anything inferred rather than stated, such as a role guessed from a class name, is marked as a guess and treated as uncertain by filters. The post's words are kept as the listing's note (without links or colours, up to 255 bytes). Each author has one listing, replaced by their next group post and dropped 10 minutes after it. Your own posts, ignored players, sales and service ads, and other channels are left out. Nothing from chat is sent to other players.
+
+Reports from other shards are second-hand and marked with the shard and the OpenGroup user who reported them. A reporter's next digest replaces what it reported before; Group Finder groups leave after 5 minutes and chat posts after 10, counted from when the reporter saw them. A relayed chat post never replaces one you saw yourself, and a post you see yourself replaces a relayed one.
 
 Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(key)`, `revision()`, `sources()`, and `parsePost(text)` to see what a chat line would become). Filters cover kind, activity, source, role and level. Listings included only because a role or level range is unknown are flagged as uncertain.
 
@@ -65,7 +68,7 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 | `/pfdiag party` | Opens a panel of party actions (invite, leave, ready check and answers, role, accept and decline invites), each also available one second after the click where relevant. Records the game events that follow each action, plus incoming invites and ready checks while the panel has been opened |
 | `/pfdiag chatlog on` / `off` | While on, keeps the last 200 LookingForGroup and Trade lines with what PartyForge's chat reader made of them, without author names, for tuning the reader. `/pfdiag clear` deletes them |
 | `/pfdiag catalog` | Records the game's Group Finder catalog (categories, activity groups, activities with names, sizes, level ranges and difficulty) and its classes, specializations and roles, plus your own available roles (and whether the game treats them as suggestions), class and level |
-| `/pfdiag listings` | Shows the discovered listings (who, kind, activities, roles, title, note, age and source) and each source's state: Group Finder results kept, time since the search, whether reading is paused, failed searches |
+| `/pfdiag listings` | Shows the discovered listings (who, kind, activities, roles, title, note, age and source) and each source's state: Group Finder results kept, time since the search, whether reading is paused, failed searches, chat posts, and groups and posts reported from other shards |
 | `/pfdiag listings log` | Records them and the source state without names or title and note text (statuses and lengths only) |
 | `/pfdiag search [category]` | Asks the game's Group Finder to search a category (2 = dungeons by default, 114 = raids) from the slash command, and records over 5 seconds whether the call ran, whether results or a failure came back, and any action the game blocked |
 | `/pfdiag og` | Shows the OpenGroup network state: shard, known users, listings, queue and message counts, ping replies |

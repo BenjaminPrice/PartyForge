@@ -470,6 +470,48 @@ describe("PartyForge boot", function()
         assert.are.equal(0, ji.api().OpenGroup.status().failures.count)
     end)
 
+    it("lists other shards' Group Finder groups and chat posts from OpenGroup reporters", function()
+        local world = GameWorld.new()
+        local ji = world.client(horde("Ji", "Unit", { lfgList = FakeCatalog.lfgList() }))
+        world.loginAll()
+        local function whisper(message)
+            ji.fire("CHAT_MSG_ADDON", "OpenGroup", message, "WHISPER", "Re Porter")
+        end
+
+        whisper(Upstream.hello(12, 60))
+        for _, message in
+            ipairs(Upstream.finderDigest(12, 1, {
+                { leader = "Far Lead", act = 811, size = 3, need = 2, age = 0 },
+            }))
+        do
+            whisper(message)
+        end
+        for _, message in
+            ipairs(Upstream.chatDigest(12, 1, {
+                { leader = "Far Poster", age = 0, act = 811, need = 2, size = 3, text = "LFM BRD need heals" },
+            }))
+        do
+            whisper(message)
+        end
+
+        local group = ji.api().Discovery.get("relay:Far Lead")
+        assert.are.equal("Blackrock Depths", group.activityInfo[1].name)
+        assert.are.equal(12, group.where.shard)
+        assert.are.equal("Re Porter", ji.api().Discovery.get("chat:Far Poster").trust.via)
+        local sources = ji.api().Discovery.sources()
+        assert.are.same({ finder = 1, chat = 1 }, sources.relay)
+        assert.are.same({ count = 1 }, sources.chat)
+        assert.are.equal(1, #ji.api().Discovery.list({ confirmedOnly = false, sources = { "relay" } }))
+        assert.are.same({}, ji.api().Discovery.list({ confirmedOnly = true, sources = { "relay", "chat" } }))
+
+        world.advance(305)
+        assert.is_nil(ji.api().Discovery.get("relay:Far Lead"))
+        assert.is_not_nil(ji.api().Discovery.get("chat:Far Poster"))
+        world.advance(300)
+        assert.is_nil(ji.api().Discovery.get("chat:Far Poster"))
+        assert.are.equal(0, ji.api().OpenGroup.status().failures.count)
+    end)
+
     it("has an empty discovery store before login", function()
         local ji = GameWorld.new().client(horde("Ji", "Unit"))
 

@@ -353,12 +353,14 @@ local function reportSources()
     end
     report(
         string.format(
-            "native: %s%s, %d failed searches; opengroup: %d; chat: %d",
+            "native: %s%s, %d failed searches; opengroup: %d; chat: %d; from other shards: %d groups, %d posts",
             state,
             native.paused and " (paused: results unreadable here)" or "",
             native.failures,
             sources.opengroup.count,
-            sources.chat.count
+            sources.chat.count,
+            sources.relay.finder,
+            sources.relay.chat
         )
     )
 end
