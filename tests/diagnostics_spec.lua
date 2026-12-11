@@ -185,8 +185,7 @@ describe("party panel", function()
         assert.is_true(world.eventFrame.events.PARTY_INVITE_REQUEST)
         assert.is_true(world.eventFrame.events.PLAYER_REGEN_DISABLED)
         assert.are.same({ "PartyForgeDiagnosticsPartyPanel" }, world.globals.UISpecialFrames)
-        local panel = world.frames[2]
-        assert.are.equal("PartyForgeDiagnosticsPartyPanel", panel.name)
+        local panel = world.frameNamed("PartyForgeDiagnosticsPartyPanel")
         assert.is_true(panel:IsShown())
 
         world.fire("PLAYER_REGEN_DISABLED")

@@ -53,14 +53,22 @@ end
 local function newFrame(world, kind, name)
     local frame = setmetatable({ kind = kind, name = name, scripts = {}, events = {}, shown = true }, {
         __index = function(_, key)
-            return FrameMethods[key] or noop
+            if FrameMethods[key] then
+                return FrameMethods[key]
+            end
+            if type(key) == "string" and key:match("^%u") then
+                return noop
+            end
+            return nil
         end,
     })
-    function frame.CreateFontString()
-        return newFrame(world, "FontString")
-    end
-    frame.TitleText = newFrame(world, "FontString")
     world.frames[#world.frames + 1] = frame
+    if kind ~= "FontString" then
+        function frame.CreateFontString()
+            return newFrame(world, "FontString")
+        end
+        frame.TitleText = newFrame(world, "FontString")
+    end
     return frame
 end
 
@@ -201,6 +209,15 @@ function harness.new(options)
 
     function world.lastPrinted()
         return world.printed[#world.printed]
+    end
+
+    function world.frameNamed(name)
+        for _, frame in ipairs(world.frames) do
+            if frame.name == name then
+                return frame
+            end
+        end
+        error("no frame named " .. name)
     end
 
     function world.button(label)
