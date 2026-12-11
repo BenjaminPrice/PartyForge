@@ -2,6 +2,7 @@ local GameWorld = require("support.game_world")
 local Upstream = require("support.opengroup_upstream")
 local secret = require("support.secret")
 local FakeCatalog = require("support.fake_catalog")
+local FakeNative = require("support.fake_native")
 
 local function horde(first, surname, options)
     options = options or {}
@@ -371,11 +372,76 @@ describe("PartyForge boot", function()
         assert.are.same({}, ji.api().Discovery.list())
     end)
 
+    it("shows the player's Group Finder results next to OpenGroup listings and drops them later", function()
+        local world = GameWorld.new()
+        local lfgList = FakeCatalog.lfgList()
+        local native = FakeNative.install(lfgList, {
+            {
+                id = 7,
+                activityIDs = { 811 },
+                leaderName = nil,
+                comment = "",
+                members = {
+                    FakeNative.member("PRIEST", 55, "HEALER", { isLeader = true, areaName = "Searing Gorge" }),
+                    FakeNative.member("WARRIOR", 54, "TANK"),
+                },
+            },
+        })
+        local ji = world.client(horde("Ji", "Unit", { lfgList = lfgList }))
+        world.loginAll()
+        local before = ji.api().Discovery.sources().native
+        assert.are.same({ searchedAt = nil, count = 0, paused = false, failures = 0 }, before)
+
+        ji.fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        local listing = ji.api().Discovery.get("native:7")
+        assert.are.equal("loading", listing.owner.nameStatus)
+        assert.are.equal("Blackrock Depths", listing.activityInfo[1].name)
+        assert.are.equal("Searing Gorge", listing.where.zone)
+
+        native.get(7).leaderName = "Na Lead"
+        ji.fire("LFG_LIST_SEARCH_RESULT_UPDATED", 7)
+        assert.are.equal("Na Lead", ji.api().Discovery.get("native:7").owner.name)
+
+        ji.fire(
+            "CHAT_MSG_ADDON",
+            "OpenGroup",
+            Upstream.listing({
+                leader = "Na Lead",
+                seq = 1,
+                shard = 12,
+                level = 55,
+                size = 2,
+                age = 0,
+                hops = 0,
+                class = "PRIEST",
+                need = 4,
+                cat = 2,
+                acts = { 811 },
+                title = "",
+                note = "",
+            }),
+            "WHISPER",
+            "Na Lead"
+        )
+        assert.are.same({ "opengroup:Na Lead" }, ji.api().Discovery.get("native:7").related)
+        ji.fire("LFG_LIST_SEARCH_FAILED")
+        local sources = ji.api().Discovery.sources()
+        assert.are.same({ count = 1 }, sources.opengroup)
+        assert.are.equal(1, sources.native.count)
+        assert.are.equal(1, sources.native.failures)
+
+        world.advance(305)
+        assert.is_nil(ji.api().Discovery.get("native:7"))
+        assert.is_nil(ji.api().Discovery.sources().native.searchedAt)
+        assert.are.same({ count = 0 }, ji.api().OpenGroup.status().failures)
+    end)
+
     it("has an empty discovery store before login", function()
         local ji = GameWorld.new().client(horde("Ji", "Unit"))
 
         assert.are.same({}, ji.api().Discovery.list())
         assert.is_nil(ji.api().Discovery.get("opengroup:Anyone"))
         assert.are.equal(0, ji.api().Discovery.revision())
+        assert.is_nil(ji.api().Discovery.sources())
     end)
 end)

@@ -1,7 +1,8 @@
 local _, ns = ...
 
 -- Normalized listings from every source, one entry per source observation. Nothing is merged
--- across sources and nothing is saved.
+-- across sources and nothing is saved; entries from different sources that look like the same
+-- group are linked through `related`.
 local Store = {
     MAX = 500,
 }
@@ -73,6 +74,30 @@ function Methods:put(listing)
     self:changed()
 end
 
+function Methods:removeSource(source)
+    local removed = false
+    for key, item in pairs(self.items) do
+        if item.source == source then
+            self.items[key] = nil
+            self.count = self.count - 1
+            removed = true
+        end
+    end
+    if removed then
+        self:changed()
+    end
+end
+
+function Methods:countSource(source)
+    local total = 0
+    for _, item in pairs(self.items) do
+        if item.source == source then
+            total = total + 1
+        end
+    end
+    return total
+end
+
 function Methods:remove(key)
     if not self.items[key] then
         return false
@@ -83,11 +108,47 @@ function Methods:remove(key)
     return true
 end
 
--- Names and kinds of the listing's activities from the current catalog.
+-- The name without a realm suffix, lowercased; nil when unknown.
+local function identity(name)
+    if type(name) ~= "string" or name == "" then
+        return nil
+    end
+    return (name:match("^([^%-]+)") or name):lower()
+end
+
+local function shareActivity(a, b)
+    for _, left in ipairs(a.activities) do
+        for _, right in ipairs(b.activities) do
+            if left == right then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Keys of entries from other sources with the same leader and a shared activity.
+function Methods:relatedKeys(item)
+    local name = identity(item.owner.name)
+    local out = {}
+    if not name then
+        return out
+    end
+    for key, other in pairs(self.items) do
+        if other.source ~= item.source and identity(other.owner.name) == name and shareActivity(item, other) then
+            out[#out + 1] = key
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+-- Names and kinds of the listing's activities from the current catalog, and related entries.
 function Methods:describe(item)
     local catalog = self.deps.catalog()
     local out = copy(item)
     out.freshness.age = self.deps.now() - item.freshness.sentAt
+    out.related = self:relatedKeys(item)
     out.activityInfo = {}
     for index, id in ipairs(item.activities) do
         local known = catalog:get(id)

@@ -36,6 +36,8 @@ PartyForge = {
             local store = ns.Boot.discovery()
             return store and store:revision() or 0
         end,
+        -- { native = { searchedAt, count, paused, failures }, opengroup = { count } }; nil before login.
+        sources = ns.Boot.discoverySources,
     },
     OpenGroup = {
         -- Snapshot copy of the OpenGroup node; nil before login.

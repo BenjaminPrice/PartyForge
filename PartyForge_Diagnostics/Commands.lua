@@ -4,6 +4,7 @@ local reader = PartyForge.Access.new(_G)
 local frame = CreateFrame("Frame")
 local log, ping, opengroup, recorder, panel
 local nativeCaptureEnabled = false
+local searchTrial
 local nonceCounter = 0
 
 local GROUP_DISTRIBUTIONS = { party = "PARTY", raid = "RAID", guild = "GUILD" }
@@ -52,7 +53,9 @@ local function setNativeCapture(enabled)
         frame:RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
         report("native capture on; search in the group browser to record results")
     else
-        frame:UnregisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        if not searchTrial then
+            frame:UnregisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        end
         report("native capture off")
     end
 end
@@ -338,6 +341,27 @@ local function discoveredShape(listing)
     }
 end
 
+local function reportSources()
+    local sources = PartyForge.Discovery.sources()
+    if not sources then
+        return
+    end
+    local native = sources.native
+    local state = "no search yet"
+    if native.searchedAt then
+        state = string.format("%d from a search %ds ago", native.count, time() - native.searchedAt)
+    end
+    report(
+        string.format(
+            "native: %s%s, %d failed searches; opengroup: %d",
+            state,
+            native.paused and " (paused: results unreadable here)" or "",
+            native.failures,
+            sources.opengroup.count
+        )
+    )
+end
+
 local function discovered(argument)
     local listings = PartyForge.Discovery.list()
     if argument:lower() == "log" then
@@ -345,13 +369,87 @@ local function discovered(argument)
         for index, listing in ipairs(listings) do
             shapes[index] = discoveredShape(listing)
         end
-        record("discovery", { revision = PartyForge.Discovery.revision(), listings = shapes })
+        record("discovery", {
+            revision = PartyForge.Discovery.revision(),
+            sources = PartyForge.Discovery.sources(),
+            listings = shapes,
+        })
         report(string.format("%d listings recorded", #listings))
         return
     end
     report(string.format("%d listings", #listings))
+    reportSources()
     for index = 1, math.min(DISCOVERY_SHOWN, #listings) do
         report(describeDiscovered(listings[index]))
+    end
+end
+
+local SEARCH_WATCH_SECONDS = 5
+local SEARCH_EVENTS = { "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "LFG_LIST_SEARCH_FAILED" }
+local SEARCH_TRIAL_EVENTS = {
+    ADDON_ACTION_BLOCKED = true,
+    ADDON_ACTION_FORBIDDEN = true,
+    LFG_LIST_SEARCH_FAILED = true,
+    LFG_LIST_SEARCH_RESULTS_RECEIVED = true,
+}
+
+local function finishSearchTrial()
+    local trial = searchTrial
+    searchTrial = nil
+    for _, event in ipairs(SEARCH_EVENTS) do
+        frame:UnregisterEvent(event)
+    end
+    if not nativeCaptureEnabled then
+        frame:UnregisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    end
+    record("native-search", trial)
+    report(
+        string.format(
+            "search test: call %s, %s%s, %d blocked",
+            trial.call,
+            trial.outcome,
+            trial.results and string.format(" (%d results)", trial.results) or "",
+            #trial.blocked
+        )
+    )
+end
+
+-- Calls the game's Group Finder search from a slash command (a key press) and records whether the
+-- game ran it, refused it or blamed an addon.
+local function searchTest(argument)
+    if searchTrial then
+        report("a search test is already running")
+        return
+    end
+    local categoryID = tonumber(argument) or 2
+    searchTrial = { category = categoryID, blocked = {}, outcome = "no answer" }
+    for _, event in ipairs(SEARCH_EVENTS) do
+        frame:RegisterEvent(event)
+    end
+    frame:RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    local call = reader:call("C_LFGList", "Search", categoryID, 0, 0)
+    searchTrial.call = call.status == PartyForge.Access.ERROR and "error"
+        or call.status == PartyForge.Access.MISSING and "missing"
+        or "made"
+    searchTrial.error = call.message
+    C_Timer.After(SEARCH_WATCH_SECONDS, finishSearchTrial)
+    report(string.format("searching category %d; result in %d seconds", categoryID, SEARCH_WATCH_SECONDS))
+end
+
+local function onSearchEvent(event, ...)
+    if event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then
+        searchTrial.outcome = "results"
+        local results = reader:call("C_LFGList", "GetSearchResults")
+        searchTrial.results = type(results.value) == "number" and results.value or nil
+    elseif event == "LFG_LIST_SEARCH_FAILED" then
+        searchTrial.outcome = "failed"
+    else
+        local addon, action = ...
+        searchTrial.blocked[#searchTrial.blocked + 1] = {
+            event = event,
+            addon = type(addon) == "string" and addon or nil,
+            action = type(action) == "string" and action or nil,
+        }
     end
 end
 
@@ -388,6 +486,7 @@ local commands = {
     party = openPartyPanel,
     og = openGroupNode,
     listings = discovered,
+    search = searchTest,
     opengroup = function(argument)
         argument = argument:lower()
         if argument == "on" then
@@ -451,6 +550,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
             initialize()
             frame:UnregisterEvent("ADDON_LOADED")
         end
+    elseif searchTrial and SEARCH_TRIAL_EVENTS[event] then
+        onSearchEvent(event, ...)
+        if event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" and nativeCaptureEnabled then
+            captureNative("native")
+        end
     elseif event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then
         captureNative("native")
     elseif event == "CHAT_MSG_ADDON" then
@@ -472,7 +576,7 @@ SlashCmdList.PARTYFORGEDIAG = function(input)
     else
         report(
             "commands: catalog, inventory, listings, native on|off|snapshot, ping, party, og, "
-                .. "opengroup on|off, status, clear"
+                .. "opengroup on|off, search [category], status, clear"
         )
     end
 end

@@ -20,6 +20,7 @@ local node
 local listings
 local catalog = ns.Catalog.new({})
 local discovery
+local native
 local shardSeenInChat
 local tokenCounter = 0
 local failures = { count = 0 }
@@ -145,6 +146,16 @@ local function start()
             return catalog
         end,
     })
+    native = ns.NativeSource.new({
+        store = discovery,
+        now = now,
+        readAll = function()
+            return ns.NativeResults.readAll(reader)
+        end,
+        readOne = function(id)
+            return ns.NativeResults.readOne(reader, id)
+        end,
+    })
     local fromOpenGroup = ns.OpenGroupSource.callbacks(discovery)
     listings = ns.OpenGroupListings.new({
         now = now,
@@ -188,6 +199,7 @@ local function start()
     end)
     C_Timer.NewTicker(Boot.TICK_INTERVAL, function()
         guarded(node.tick, node)
+        guarded(native.expire, native)
     end)
     C_Timer.NewTicker(Boot.NEARBY_INTERVAL, function()
         guarded(node.nearbyTick, node)
@@ -231,6 +243,20 @@ end
 function handlers.GROUP_ROSTER_UPDATE()
     guarded(node.greetGroup, node)
     refreshShardSoon()
+end
+
+function handlers.LFG_LIST_SEARCH_RESULTS_RECEIVED()
+    guarded(native.onResults, native)
+end
+
+function handlers.LFG_LIST_SEARCH_RESULT_UPDATED(id)
+    if readable(id) then
+        guarded(native.onUpdated, native, id)
+    end
+end
+
+function handlers.LFG_LIST_SEARCH_FAILED()
+    guarded(native.onFailed, native)
 end
 
 function handlers.LFG_LIST_AVAILABILITY_UPDATE()
@@ -323,6 +349,17 @@ end
 -- The discovery store; nil before login.
 function Boot.discovery()
     return discovery
+end
+
+-- Per-source state; nil before login.
+function Boot.discoverySources()
+    if not discovery then
+        return nil
+    end
+    return {
+        native = native:status(),
+        opengroup = { count = discovery:countSource(ns.OpenGroupSource.SOURCE) },
+    }
 end
 
 function Boot.listings()
