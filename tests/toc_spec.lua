@@ -67,8 +67,20 @@ describe("PartyForge load", function()
             version = "1.2.3",
             Access = ns.Access,
             Capabilities = ns.Capabilities,
+            Catalog = env.PartyForge.Catalog,
             OpenGroup = { status = ns.Boot.status, listings = ns.Boot.listings, ping = ns.Boot.ping },
         }, env.PartyForge)
+        assert.are.same(
+            { "byAlias", "get", "list", "matchable", "name" },
+            (function()
+                local names = {}
+                for name in pairs(env.PartyForge.Catalog) do
+                    names[#names + 1] = name
+                end
+                table.sort(names)
+                return names
+            end)()
+        )
     end)
 end)
 

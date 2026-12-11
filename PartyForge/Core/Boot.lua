@@ -18,6 +18,7 @@ local reader = ns.Access.new(_G)
 local frame = CreateFrame("Frame")
 local node
 local listings
+local catalog = ns.Catalog.new({})
 local shardSeenInChat
 local tokenCounter = 0
 local failures = { count = 0 }
@@ -112,7 +113,12 @@ local function refreshShardSoon()
     end)
 end
 
+local function rebuildCatalog()
+    catalog = ns.Catalog.new(ns.ActivitySource.read(reader))
+end
+
 local function start()
+    guarded(rebuildCatalog)
     local me = Player.unitName(reader, "player")
     local function isMe(name)
         return me ~= nil and Player.short(name) == Player.short(me)
@@ -215,6 +221,10 @@ function handlers.GROUP_ROSTER_UPDATE()
     refreshShardSoon()
 end
 
+function handlers.LFG_LIST_AVAILABILITY_UPDATE()
+    guarded(rebuildCatalog)
+end
+
 handlers.ZONE_CHANGED_NEW_AREA = refreshShardSoon
 handlers.PLAYER_ENTERING_WORLD = refreshShardSoon
 handlers.CHANNEL_UI_UPDATE = refreshShardSoon
@@ -291,6 +301,11 @@ function Boot.status()
     local status = node:status()
     status.failures = { count = failures.count, last = failures.last }
     return status
+end
+
+-- The activity catalog; empty before login.
+function Boot.catalog()
+    return catalog
 end
 
 function Boot.listings()

@@ -1,6 +1,7 @@
 local GameWorld = require("support.game_world")
 local Upstream = require("support.opengroup_upstream")
 local secret = require("support.secret")
+local FakeCatalog = require("support.fake_catalog")
 
 local function horde(first, surname, options)
     options = options or {}
@@ -307,5 +308,26 @@ describe("PartyForge boot", function()
         world.advance(1)
 
         assert.are.same({ "Who One", "Who Two" }, recipients(world, "Ji Unit"))
+    end)
+
+    it("builds the activity catalog at login and when the Group Finder's offer changes", function()
+        local world = GameWorld.new()
+        local lfgList = FakeCatalog.lfgList()
+        local ji = world.client(horde("Ji", "Unit", { lfgList = lfgList }))
+
+        assert.are.equal("Unknown activity 811", ji.api().Catalog.name(811))
+        world.loginAll()
+        assert.are.equal("Blackrock Depths", ji.api().Catalog.name(811))
+        assert.is_true(ji.api().Catalog.matchable(837))
+        assert.are.same({ 811 }, ji.api().Catalog.byAlias("brd"))
+        assert.are.equal(34, #ji.api().Catalog.list("dungeon"))
+
+        lfgList.GetAvailableCategories = function()
+            return { 114 }
+        end
+        ji.fire("LFG_LIST_AVAILABILITY_UPDATE")
+        assert.are.equal("Unknown activity 811", ji.api().Catalog.name(811))
+        assert.are.equal(3, #ji.api().Catalog.list())
+        assert.are.equal("raid", ji.api().Catalog.get(838).kind)
     end)
 end)
