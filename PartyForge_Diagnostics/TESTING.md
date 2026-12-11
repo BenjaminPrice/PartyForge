@@ -2,7 +2,7 @@
 
 Thanks for helping. These tests check what WoW Forever lets addons do so that PartyForge can be designed around it. The diagnostics addon does nothing until you type a command, and party actions happen only when you click a button. Nothing searches, posts in chat or invites anyone on its own.
 
-PartyForge itself takes part in the OpenGroup network, so OpenGroup users can find you without either of you changing anything. It exchanges invisible addon messages with OpenGroup and PartyForge users (your guild, group, friends and players they introduce), and receives and passes on their group listings. If OpenGroup is also installed, PartyForge only listens.
+PartyForge itself takes part in the OpenGroup network, so OpenGroup users can find you without either of you changing anything. It exchanges invisible addon messages with OpenGroup and PartyForge users (your guild, group, friends, players they introduce, players near you and authors of group posts in public chat), and receives and passes on their group listings. If OpenGroup is also installed, PartyForge only listens.
 
 ## Install
 
@@ -31,7 +31,7 @@ Do these with at least one other tester. Use a partner on a different shard or s
    - In a party of three or more: **Ready check**; one person answers Ready, one Not ready, one ignores it. Then try **Ready check in 1s**.
    - Click each **Role** button once.
 5. **OpenGroup (optional):** `/pfdiag opengroup on`, play normally for 10 minutes or more, then `/pfdiag opengroup off`.
-6. **OpenGroup network:** after a few minutes online, `/pfdiag og` shows your shard, how many OpenGroup users and listings PartyForge knows and its message counts. If anyone on OpenGroup is advertising a group, it should appear in the listing lines. Check the shard matches the number after Trade or LookingForGroup in your chat. Then `/pfdiag og log`. If your partner runs OpenGroup, `/pfdiag og ping PartnerName` and look for the reply in `/pfdiag og`.
+6. **OpenGroup network:** after a few minutes online, `/pfdiag og` shows your shard, how many OpenGroup users and listings PartyForge knows, its message counts and how many hellos it sent to possible users (nearby, chat, /who and others). If anyone on OpenGroup is advertising a group, it should appear in the listing lines. Check the shard matches the number after Trade or LookingForGroup in your chat. Then `/pfdiag og log`. If your partner runs OpenGroup, `/pfdiag og ping PartnerName` and look for the reply in `/pfdiag og`.
 7. **Group browser (optional):** search in the group browser, wait a few seconds, then `/pfdiag native snapshot`. If you are inside a dungeon, do it again there.
 8. `/reload` and send the SavedVariables file above to the organiser.
 

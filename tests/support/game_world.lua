@@ -107,7 +107,8 @@ function GameWorld.new()
     end
 
     -- options: first, surname, level, faction, guild, group, groupSize, raid, channels,
-    -- savedVariables, openGroupLoaded, friends, ignored, secrets, sendResult
+    -- savedVariables, openGroupLoaded, friends, ignored, secrets, sendResult,
+    -- units ({ [token] = { first, surname, faction, isPlayer } }), inInstance, inCombat, who (names)
     function world.client(options)
         local client = {
             fullName = options.first .. " " .. options.surname,
@@ -174,13 +175,34 @@ function GameWorld.new()
                 if unit == "player" then
                     return options.first, options.surname
                 end
+                local other = (options.units or {})[unit]
+                if other then
+                    return other.first, other.surname
+                end
                 return nil
             end,
             UnitLevel = function()
                 return options.level or 60
             end,
-            UnitFactionGroup = function()
+            UnitFactionGroup = function(unit)
+                local other = (options.units or {})[unit]
+                if other then
+                    return other.faction or "Horde"
+                end
                 return options.faction or "Horde"
+            end,
+            UnitIsPlayer = function(unit)
+                local other = (options.units or {})[unit]
+                return unit == "player" or (other ~= nil and other.isPlayer ~= false)
+            end,
+            UnitIsUnit = function(a, b)
+                return a == b
+            end,
+            IsInInstance = function()
+                return options.inInstance == true
+            end,
+            InCombatLockdown = function()
+                return options.inCombat == true
             end,
             GetChannelList = function()
                 return unpack(options.channels or { 1, "General - Orgrimmar 47", false, 2, "Trade 47", false })
@@ -207,10 +229,17 @@ function GameWorld.new()
                 IsIgnored = function(name)
                     return (options.ignored or {})[name] == true
                 end,
+                GetNumWhoResults = function()
+                    return #(options.who or {}), #(options.who or {})
+                end,
+                GetWhoInfo = function(index)
+                    return { fullName = options.who[index] }
+                end,
             },
         })
         globals._G = globals
         client.ns, client.env = loader.load("PartyForge", globals)
+        client.options = options
 
         function client.fire(event, ...)
             for _, frame in ipairs(client.frames) do

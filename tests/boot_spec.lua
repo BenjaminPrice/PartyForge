@@ -8,6 +8,14 @@ local function horde(first, surname, options)
     return options
 end
 
+local function recipients(world, name)
+    local out = {}
+    for _, entry in ipairs(world.sentBy(name, "WHISPER")) do
+        out[#out + 1] = entry.to
+    end
+    return out
+end
+
 describe("PartyForge boot", function()
     it("advertises its short client name and full version", function()
         local world = GameWorld.new()
@@ -242,5 +250,62 @@ describe("PartyForge boot", function()
         local ji = world.client(horde("Ji", "Unit"))
 
         assert.is_nil(ji.api().OpenGroup.listings())
+    end)
+
+    it("says hello to nearby players every two seconds and never inside instances", function()
+        local world = GameWorld.new()
+        local ji = world.client(horde("Ji", "Unit", {
+            units = {
+                mouseover = { first = "Near", surname = "One" },
+                nameplate1 = { first = "Near", surname = "Two" },
+                nameplate2 = { first = "Ally", surname = "Guy", faction = "Alliance" },
+            },
+        }))
+        world.loginAll()
+
+        ji.fire("UPDATE_MOUSEOVER_UNIT")
+        ji.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+        ji.fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+        world.advance(2.3)
+        assert.are.same({ "Near One" }, recipients(world, "Ji Unit"))
+        world.advance(2)
+        assert.are.same({ "Near One", "Near Two" }, recipients(world, "Ji Unit"))
+        assert.are.equal(2, ji.api().OpenGroup.status().received.probes.nearby)
+
+        ji.options.inInstance = true
+        ji.options.units.mouseover = { first = "Dungeon", surname = "Mate" }
+        ji.fire("UPDATE_MOUSEOVER_UNIT")
+        assert.are.equal(0, ji.api().OpenGroup.status().nearbyQueued)
+    end)
+
+    it("says hello to authors of group posts in world channels only", function()
+        local hidden = secret.new()
+        local world = GameWorld.new()
+        local ji = world.client(horde("Ji", "Unit", { secrets = { [hidden] = true } }))
+        world.loginAll()
+
+        local function say(text, author, channel)
+            ji.fire("CHAT_MSG_CHANNEL", text, author, "", "2. " .. channel, "", "", 0, 2, channel)
+        end
+        say("LFM BRD need tank", "Lead Er", "Trade 47")
+        say("WTS bags", "Sell Er", "Trade 47")
+        say("LFM BRD need tank", "Guild Er", "MyGuildChannel")
+        say(hidden, "Hidden Text", "Trade 47")
+        say("LFM BRD need tank", hidden, "LookingForGroup 47")
+        world.advance(1)
+
+        assert.are.same({ "Lead Er" }, recipients(world, "Ji Unit"))
+        assert.are.equal(0, ji.api().OpenGroup.status().failures.count)
+    end)
+
+    it("says hello to new names from a /who the player ran", function()
+        local world = GameWorld.new()
+        local ji = world.client(horde("Ji", "Unit", { who = { "Who One", "Ji Unit", "Who Two" } }))
+        world.loginAll()
+
+        ji.fire("WHO_LIST_UPDATE")
+        world.advance(1)
+
+        assert.are.same({ "Who One", "Who Two" }, recipients(world, "Ji Unit"))
     end)
 end)

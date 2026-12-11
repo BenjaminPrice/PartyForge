@@ -4,6 +4,7 @@ local Boot = {
     SCHEMA = 1,
     PUMP_INTERVAL = 0.25,
     TICK_INTERVAL = 5,
+    NEARBY_INTERVAL = 2,
     GREET_DELAY = 10,
     FRIENDS_DELAY = 20,
     SHARD_RECHECK_DELAY = 3,
@@ -153,6 +154,9 @@ local function start()
             return reader:call(nil, "IsInGuild").value == true
         end,
         groupDistribution = groupDistribution,
+        inCombat = function()
+            return reader:call(nil, "InCombatLockdown").value == true
+        end,
         newToken = newToken,
         random = math.random,
         listings = listings,
@@ -166,6 +170,9 @@ local function start()
     end)
     C_Timer.NewTicker(Boot.TICK_INTERVAL, function()
         guarded(node.tick, node)
+    end)
+    C_Timer.NewTicker(Boot.NEARBY_INTERVAL, function()
+        guarded(node.nearbyTick, node)
     end)
     C_Timer.After(Boot.GREET_DELAY, function()
         guarded(node.greetKnownPeers, node)
@@ -212,8 +219,21 @@ handlers.ZONE_CHANGED_NEW_AREA = refreshShardSoon
 handlers.PLAYER_ENTERING_WORLD = refreshShardSoon
 handlers.CHANNEL_UI_UPDATE = refreshShardSoon
 
+local function onGroupPost(text, author, channelName, channelBaseName)
+    if not readable(text, author, channelName, channelBaseName) then
+        return
+    end
+    local GroupChat = ns.GroupChat
+    local watched = GroupChat.isWatchedChannel(channelBaseName) or GroupChat.isWatchedChannel(channelName)
+    if watched and GroupChat.looksLikeGroupPost(text) then
+        guarded(node.noteChatAuthor, node, author)
+    end
+end
+
 function handlers.CHAT_MSG_CHANNEL(...)
     onChannelMessage("CHAT_MSG_CHANNEL", ...)
+    local text, author = ...
+    onGroupPost(text, author, select(4, ...), select(9, ...))
 end
 
 function handlers.CHAT_MSG_CHANNEL_NOTICE(...)
@@ -228,11 +248,34 @@ end
 handlers.CHAT_MSG_WHISPER = onWhisper
 handlers.CHAT_MSG_WHISPER_INFORM = onWhisper
 
+local function onNearbyUnit(unit)
+    if readable(unit) and type(unit) == "string" then
+        guarded(function()
+            node:noteNearby(Player.nearbyName(reader, unit))
+        end)
+    end
+end
+
+function handlers.UPDATE_MOUSEOVER_UNIT()
+    onNearbyUnit("mouseover")
+end
+
+handlers.NAME_PLATE_UNIT_ADDED = onNearbyUnit
+
+function handlers.WHO_LIST_UPDATE()
+    guarded(function()
+        node:noteWhoResults(ns.Social.whoNames(reader))
+    end)
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" then
         start()
         for name in pairs(handlers) do
-            frame:RegisterEvent(name)
+            if not pcall(frame.RegisterEvent, frame, name) then
+                failures.count = failures.count + 1
+                failures.last = "cannot register " .. name
+            end
         end
         frame:UnregisterEvent("PLAYER_LOGIN")
     elseif node and handlers[event] then
