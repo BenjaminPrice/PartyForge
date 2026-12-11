@@ -719,7 +719,7 @@ describe("Chat log", function()
         world.slash("chatlog on")
 
         channelLine(world, "LFM BRD 3/5 need heals", "Lead Er", "LookingForGroup 47")
-        channelLine(world, "WTS bags", "Sell Er", "Trade 47")
+        channelLine(world, "WTS bags", "Sell Er", "Trade - English")
         channelLine(world, "LFM BRD need tank", "Gen Er", "General 47")
         world.slash("chatlog off")
 

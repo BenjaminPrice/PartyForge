@@ -84,7 +84,8 @@ end
 -- Strips links, colours and textures so only the words remain.
 function GroupChat.plain(text)
     return (
-        text:gsub("|c%x%x%x%x%x%x%x%x", "")
+        text:gsub("|cn[^:|]*:", "")
+            :gsub("|c%x%x%x%x%x%x%x%x", "")
             :gsub("|r", "")
             :gsub("|H.-|h(.-)|h", "%1")
             :gsub("|T.-|t", "")

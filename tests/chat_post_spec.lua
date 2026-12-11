@@ -104,6 +104,8 @@ describe("ChatPost.parse", function()
     it("keeps the words without links or colours, cut on a whole character", function()
         local post = parse("LFM |cff0070dd|Hitem:123::|h[Lucky Charm]|h|r run BRD need heals")
         assert.are.equal("LFM Lucky Charm run BRD need heals", post.text)
+        local quality = parse("LFM BRD need heals for |cnIQ4:|Hitem:1168::::::::60:1491|h[Skullflame Shield]|h|r")
+        assert.are.equal("LFM BRD need heals for Skullflame Shield", quality.text)
 
         local even = parse("LFM BRD need heals " .. string.rep("é", 200))
         assert.are.equal(255, #even.text)
