@@ -1,0 +1,264 @@
+-- A simulated game for PartyForge clients: shared clock and timers, frames and events, and an
+-- addon-message network that routes whispers and guild/party broadcasts between clients.
+local loader = require("support.addon_loader")
+
+local GameWorld = {}
+
+local NOT_FOUND = "No player named '%s' is currently playing."
+
+local function short(name)
+    return name and (name:match("^([^%-]+)") or name)
+end
+
+local function newFrame(client)
+    local frame = { events = {}, client = client }
+    function frame.RegisterEvent(self, event)
+        self.events[event] = true
+    end
+    function frame.UnregisterEvent(self, event)
+        self.events[event] = nil
+    end
+    function frame.SetScript(self, _, handler)
+        self.onEvent = handler
+    end
+    client.frames[#client.frames + 1] = frame
+    return frame
+end
+
+function GameWorld.new()
+    local world = { clock = 1000, timers = {}, clients = {}, external = {}, log = {} }
+
+    local function schedule(seconds, callback, interval)
+        world.timers[#world.timers + 1] = { at = world.clock + seconds, callback = callback, interval = interval }
+    end
+
+    function world.advance(seconds)
+        local target = world.clock + seconds
+        while true do
+            local nextTimer
+            for _, timer in ipairs(world.timers) do
+                if timer.at <= target and (not nextTimer or timer.at < nextTimer.at) then
+                    nextTimer = timer
+                end
+            end
+            if not nextTimer then
+                break
+            end
+            world.clock = nextTimer.at
+            if nextTimer.interval then
+                nextTimer.at = nextTimer.at + nextTimer.interval
+            else
+                for index, timer in ipairs(world.timers) do
+                    if timer == nextTimer then
+                        table.remove(world.timers, index)
+                        break
+                    end
+                end
+            end
+            nextTimer.callback()
+        end
+        world.clock = target
+    end
+
+    function world.find(name)
+        for _, client in ipairs(world.clients) do
+            if short(client.fullName) == short(name) then
+                return client
+            end
+        end
+        return nil
+    end
+
+    local function deliver(client, prefix, message, distribution, sender)
+        if client.prefixes[prefix] then
+            client.fire("CHAT_MSG_ADDON", prefix, message, distribution, sender)
+        end
+    end
+
+    local function route(from, prefix, message, distribution, target)
+        world.log[#world.log + 1] =
+            { from = from.fullName, to = target, distribution = distribution, message = message }
+        if distribution == "WHISPER" then
+            local client = world.find(target)
+            if client then
+                deliver(client, prefix, message, "WHISPER", from.fullName)
+            elseif world.external[short(target)] then
+                world.external[short(target)](message, from.fullName, from)
+            else
+                schedule(0.1, function()
+                    from.system(NOT_FOUND:format(short(target)))
+                end)
+            end
+            return
+        end
+        for _, client in ipairs(world.clients) do
+            if client ~= from then
+                local reached = (distribution == "GUILD" and client.guild and client.guild == from.guild)
+                    or (
+                        (distribution == "PARTY" or distribution == "RAID")
+                        and client.group
+                        and client.group == from.group
+                    )
+                if reached then
+                    deliver(client, prefix, message, distribution, from.fullName)
+                end
+            end
+        end
+    end
+
+    -- options: first, surname, level, faction, guild, group, groupSize, raid, channels,
+    -- savedVariables, openGroupLoaded, friends, ignored, secrets, sendResult
+    function world.client(options)
+        local client = {
+            fullName = options.first .. " " .. options.surname,
+            guild = options.guild,
+            group = options.group,
+            frames = {},
+            prefixes = {},
+            filters = {},
+            hidden = {},
+            shown = {},
+        }
+        local secrets = options.secrets or {}
+        local globals = loader.partyForgeGlobals({
+            PartyForgeDB = options.savedVariables,
+            CreateFrame = function()
+                return newFrame(client)
+            end,
+            time = function()
+                return math.floor(world.clock)
+            end,
+            GetTime = function()
+                return world.clock
+            end,
+            issecretvalue = function(value)
+                return secrets[value] == true
+            end,
+            ERR_CHAT_PLAYER_NOT_FOUND_S = NOT_FOUND,
+            C_Timer = {
+                After = function(seconds, callback)
+                    schedule(seconds, callback)
+                end,
+                NewTicker = function(seconds, callback)
+                    schedule(seconds, callback, seconds)
+                end,
+            },
+            C_AddOns = {
+                GetAddOnMetadata = function()
+                    return "0.0.0-dev"
+                end,
+                IsAddOnLoaded = function(name)
+                    return name == "OpenGroup" and options.openGroupLoaded == true
+                end,
+            },
+            C_ChatInfo = {
+                IsAddonMessagePrefixRegistered = function(prefix)
+                    return client.prefixes[prefix] == true
+                end,
+                RegisterAddonMessagePrefix = function(prefix)
+                    client.prefixes[prefix] = true
+                    return 0
+                end,
+                SendAddonMessage = function(prefix, message, distribution, target)
+                    route(client, prefix, message, distribution, target)
+                    return options.sendResult or 0
+                end,
+            },
+            ChatFrameUtil = {
+                AddMessageEventFilter = function(event, callback)
+                    client.filters[event] = client.filters[event] or {}
+                    table.insert(client.filters[event], callback)
+                end,
+            },
+            UnitName = function(unit)
+                if unit == "player" then
+                    return options.first, options.surname
+                end
+                return nil
+            end,
+            UnitLevel = function()
+                return options.level or 60
+            end,
+            UnitFactionGroup = function()
+                return options.faction or "Horde"
+            end,
+            GetChannelList = function()
+                return unpack(options.channels or { 1, "General - Orgrimmar 47", false, 2, "Trade 47", false })
+            end,
+            GetChannelName = function()
+                return 0, nil
+            end,
+            GetNumGroupMembers = function()
+                return options.groupSize or 0
+            end,
+            IsInRaid = function()
+                return options.raid == true
+            end,
+            IsInGuild = function()
+                return options.guild ~= nil
+            end,
+            C_FriendList = {
+                GetNumFriends = function()
+                    return #(options.friends or {})
+                end,
+                GetFriendInfoByIndex = function(index)
+                    return { name = options.friends[index], connected = true }
+                end,
+                IsIgnored = function(name)
+                    return (options.ignored or {})[name] == true
+                end,
+            },
+        })
+        globals._G = globals
+        client.ns, client.env = loader.load("PartyForge", globals)
+
+        function client.fire(event, ...)
+            for _, frame in ipairs(client.frames) do
+                if frame.events[event] then
+                    frame.onEvent(frame, event, ...)
+                end
+            end
+        end
+
+        function client.system(text)
+            for _, filter in ipairs(client.filters.CHAT_MSG_SYSTEM or {}) do
+                if filter(nil, "CHAT_MSG_SYSTEM", text) then
+                    client.hidden[#client.hidden + 1] = text
+                    return
+                end
+            end
+            client.shown[#client.shown + 1] = text
+        end
+
+        function client.db()
+            return client.env.PartyForgeDB
+        end
+
+        function client.api()
+            return client.env.PartyForge
+        end
+
+        world.clients[#world.clients + 1] = client
+        return client
+    end
+
+    function world.loginAll()
+        for _, client in ipairs(world.clients) do
+            client.fire("PLAYER_LOGIN")
+        end
+    end
+
+    function world.sentBy(name, distribution)
+        local out = {}
+        for _, entry in ipairs(world.log) do
+            if entry.from == name and (not distribution or entry.distribution == distribution) then
+                out[#out + 1] = entry
+            end
+        end
+        return out
+    end
+
+    return world
+end
+
+return GameWorld

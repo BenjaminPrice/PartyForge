@@ -17,6 +17,14 @@ function loader.load(addonName, globals)
     return ns, env, manifest
 end
 
+local function inertFrame()
+    return {
+        RegisterEvent = function() end,
+        UnregisterEvent = function() end,
+        SetScript = function() end,
+    }
+end
+
 function loader.partyForgeGlobals(overrides)
     local globals = {
         C_AddOns = {
@@ -24,6 +32,7 @@ function loader.partyForgeGlobals(overrides)
                 return "0.0.0-test"
             end,
         },
+        CreateFrame = inertFrame,
     }
     for key, value in pairs(overrides or {}) do
         globals[key] = value

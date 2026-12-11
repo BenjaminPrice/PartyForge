@@ -67,6 +67,7 @@ describe("PartyForge load", function()
             version = "1.2.3",
             Access = ns.Access,
             Capabilities = ns.Capabilities,
+            OpenGroup = { status = ns.Boot.status, ping = ns.Boot.ping },
         }, env.PartyForge)
     end)
 end)

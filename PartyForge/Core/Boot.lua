@@ -1,0 +1,254 @@
+local _, ns = ...
+
+local Boot = {
+    SCHEMA = 1,
+    PUMP_INTERVAL = 0.25,
+    TICK_INTERVAL = 5,
+    GREET_DELAY = 10,
+    FRIENDS_DELAY = 20,
+    SHARD_RECHECK_DELAY = 3,
+    OPENGROUP_ADDON = "OpenGroup",
+}
+ns.Boot = Boot
+
+local Codec = ns.OpenGroupCodec
+local Player = ns.Player
+local reader = ns.Access.new(_G)
+local frame = CreateFrame("Frame")
+local node
+local shardSeenInChat
+local tokenCounter = 0
+local failures = { count = 0 }
+
+local function readable(...)
+    for index = 1, select("#", ...) do
+        if reader:isSecret((select(index, ...))) then
+            return false
+        end
+    end
+    return true
+end
+
+local function savedPeers(faction)
+    if type(PartyForgeDB) ~= "table" or PartyForgeDB.schema ~= Boot.SCHEMA or type(PartyForgeDB.peers) ~= "table" then
+        PartyForgeDB = { schema = Boot.SCHEMA, peers = {} }
+    end
+    if type(PartyForgeDB.peers[faction]) ~= "table" then
+        PartyForgeDB.peers[faction] = {}
+    end
+    return PartyForgeDB.peers[faction]
+end
+
+local function sendWhisper(target, message)
+    node:noteSent(target)
+    local ok, result = pcall(C_ChatInfo.SendAddonMessage, Codec.PREFIX, message, "WHISPER", target)
+    if not ok then
+        return "error"
+    end
+    return result
+end
+
+local function broadcast(message, distribution)
+    pcall(C_ChatInfo.SendAddonMessage, Codec.PREFIX, message, distribution)
+end
+
+local function groupDistribution()
+    if (reader:call(nil, "GetNumGroupMembers").value or 0) <= 1 then
+        return nil
+    end
+    return reader:call(nil, "IsInRaid").value == true and "RAID" or "PARTY"
+end
+
+local function newToken()
+    tokenCounter = tokenCounter + 1
+    return string.format("%x%x", tokenCounter, math.random(0x1000, 0xffff))
+end
+
+local missedPattern
+local function missedName(text)
+    if not missedPattern then
+        local format = type(ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" and ERR_CHAT_PLAYER_NOT_FOUND_S
+            or "No player named '%s' is currently playing."
+        missedPattern = "^" .. format:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$"
+    end
+    return text:match(missedPattern)
+end
+
+local function hideOwnMisses(_, _, text)
+    if not node or type(text) ~= "string" then
+        return false
+    end
+    local name = missedName(text)
+    return name ~= nil and node:noteMissedWhisper(name)
+end
+
+local function addSystemFilter()
+    local add = reader:lookup("ChatFrameUtil", "AddMessageEventFilter")
+    if add then
+        add("CHAT_MSG_SYSTEM", hideOwnMisses)
+    end
+end
+
+local function registerPrefix()
+    if reader:call("C_ChatInfo", "IsAddonMessagePrefixRegistered", Codec.PREFIX).value ~= true then
+        C_ChatInfo.RegisterAddonMessagePrefix(Codec.PREFIX)
+    end
+end
+
+local function guarded(action, ...)
+    local ok, message = pcall(action, ...)
+    if not ok then
+        failures.count = failures.count + 1
+        failures.last = tostring(message)
+    end
+end
+
+local function refreshShardSoon()
+    guarded(node.refreshShard, node)
+    C_Timer.After(Boot.SHARD_RECHECK_DELAY, function()
+        guarded(node.refreshShard, node)
+    end)
+end
+
+local function start()
+    local me = Player.unitName(reader, "player")
+    local function isMe(name)
+        return me ~= nil and Player.short(name) == Player.short(me)
+    end
+    local function now()
+        return time()
+    end
+    local function clock()
+        return GetTime()
+    end
+    local function isIgnored(name)
+        return ns.Social.isIgnored(reader, Player.short(name))
+    end
+    local faction = Player.faction(reader) or "Unknown"
+
+    local queue = ns.SendQueue.new({
+        clock = clock,
+        send = sendWhisper,
+    })
+    node = ns.OpenGroupNode.new({
+        now = now,
+        clock = clock,
+        queue = queue,
+        budget = ns.InboundBudget.new({ clock = clock }),
+        peers = ns.OpenGroupPeers.new(savedPeers(faction), { now = now, short = Player.short, isMe = isMe }),
+        broadcast = broadcast,
+        shard = function()
+            return ns.Shard.read(reader, shardSeenInChat)
+        end,
+        level = function()
+            return Player.level(reader)
+        end,
+        clientVersion = "PartyForge-" .. tostring(ns.version),
+        isMe = isMe,
+        short = Player.short,
+        isIgnored = isIgnored,
+        inGuild = function()
+            return reader:call(nil, "IsInGuild").value == true
+        end,
+        groupDistribution = groupDistribution,
+        newToken = newToken,
+        passive = reader:call("C_AddOns", "IsAddOnLoaded", Boot.OPENGROUP_ADDON).value == true,
+    })
+
+    registerPrefix()
+    addSystemFilter()
+    C_Timer.NewTicker(Boot.PUMP_INTERVAL, function()
+        guarded(queue.pump, queue)
+    end)
+    C_Timer.NewTicker(Boot.TICK_INTERVAL, function()
+        guarded(node.tick, node)
+    end)
+    C_Timer.After(Boot.GREET_DELAY, function()
+        guarded(node.greetKnownPeers, node)
+    end)
+    C_Timer.After(Boot.FRIENDS_DELAY, function()
+        guarded(function()
+            node:greetFriends(ns.Social.onlineFriends(reader, faction))
+        end)
+    end)
+    refreshShardSoon()
+end
+
+local function onChannelMessage(event, ...)
+    local channelName, channelBaseName = select(4, ...), select(9, ...)
+    for _, name in ipairs({ channelName, channelBaseName }) do
+        if readable(name) then
+            local shard = ns.Shard.fromChannelName(name)
+            if shard then
+                local changed = shard ~= shardSeenInChat
+                shardSeenInChat = shard
+                if event == "CHAT_MSG_CHANNEL_NOTICE" or changed then
+                    guarded(node.refreshShard, node)
+                end
+                return
+            end
+        end
+    end
+end
+
+local handlers = {}
+
+function handlers.CHAT_MSG_ADDON(prefix, message, distribution, sender)
+    if readable(prefix, message, distribution, sender) and prefix == Codec.PREFIX then
+        guarded(node.receive, node, message, distribution, sender)
+    end
+end
+
+function handlers.GROUP_ROSTER_UPDATE()
+    guarded(node.greetGroup, node)
+    refreshShardSoon()
+end
+
+handlers.ZONE_CHANGED_NEW_AREA = refreshShardSoon
+handlers.PLAYER_ENTERING_WORLD = refreshShardSoon
+handlers.CHANNEL_UI_UPDATE = refreshShardSoon
+
+function handlers.CHAT_MSG_CHANNEL(...)
+    onChannelMessage("CHAT_MSG_CHANNEL", ...)
+end
+
+function handlers.CHAT_MSG_CHANNEL_NOTICE(...)
+    onChannelMessage("CHAT_MSG_CHANNEL_NOTICE", ...)
+end
+
+local function onWhisper(_, sender)
+    if readable(sender) then
+        guarded(node.noteWhisperPartner, node, sender)
+    end
+end
+handlers.CHAT_MSG_WHISPER = onWhisper
+handlers.CHAT_MSG_WHISPER_INFORM = onWhisper
+
+frame:SetScript("OnEvent", function(_, event, ...)
+    if event == "PLAYER_LOGIN" then
+        start()
+        for name in pairs(handlers) do
+            frame:RegisterEvent(name)
+        end
+        frame:UnregisterEvent("PLAYER_LOGIN")
+    elseif node and handlers[event] then
+        handlers[event](...)
+    end
+end)
+frame:RegisterEvent("PLAYER_LOGIN")
+
+function Boot.status()
+    if not node then
+        return nil
+    end
+    local status = node:status()
+    status.failures = { count = failures.count, last = failures.last }
+    return status
+end
+
+function Boot.ping(name)
+    if not node then
+        return nil
+    end
+    return node:ping(name)
+end

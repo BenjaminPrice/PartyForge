@@ -128,6 +128,81 @@ local function onAddonMessage(prefix, text, distribution, sender)
     end
 end
 
+local OG_PEERS_SHOWN = 5
+
+local function describePeer(peer)
+    return string.format(
+        "  %s: shard %d, level %d, %s%s",
+        peer.name,
+        peer.shard,
+        peer.level,
+        peer.version or "version unknown",
+        peer.live and "" or ", offline"
+    )
+end
+
+local function reportNode(status)
+    report(
+        string.format(
+            "OpenGroup network%s: shard %d, %d peers, %d queued",
+            status.passive and " (listening only: OpenGroup is loaded)" or "",
+            status.shard,
+            status.peerCount,
+            status.queued
+        )
+    )
+    report(
+        string.format(
+            "  sent %d, refused %d, throttled %d, dropped %d; received %d, malformed %d, over budget %d, errors %d",
+            status.sent.sent,
+            status.sent.refused,
+            status.sent.throttled,
+            status.sent.overflow,
+            status.received.received,
+            status.received.malformed,
+            status.received.overBudget,
+            status.failures.count
+        )
+    )
+    for index = 1, math.min(OG_PEERS_SHOWN, #status.peers) do
+        report(describePeer(status.peers[index]))
+    end
+    for _, reply in ipairs(status.pings) do
+        report(string.format("  ping reply from %s on shard %d in %.1fs", reply.name, reply.shard, reply.seconds))
+    end
+end
+
+-- OpenGroup users are not testers: the log keeps their shard, level and version, not their names.
+local function withoutPeerNames(status)
+    local peers = {}
+    for index, peer in ipairs(status.peers) do
+        peers[index] = { shard = peer.shard, level = peer.level, version = peer.version, live = peer.live }
+    end
+    status.peers = peers
+    return status
+end
+
+local function openGroupNode(argument)
+    local status = PartyForge.OpenGroup.status()
+    if not status then
+        report("OpenGroup network not started yet")
+        return
+    end
+    local action, target = argument:match("^(%S*)%s*(.-)$")
+    action = action:lower()
+    if action == "" then
+        reportNode(status)
+    elseif action == "log" then
+        record("opengroup-node", withoutPeerNames(status))
+        report("OpenGroup network snapshot recorded")
+    elseif action == "ping" and target ~= "" then
+        local token = PartyForge.OpenGroup.ping(target)
+        report(token and ("OpenGroup ping sent to " .. target .. "; check /pfdiag og") or "ping not sent")
+    else
+        report("usage: /pfdiag og [log|ping <Name>]")
+    end
+end
+
 local commands = {
     inventory = function()
         record("inventory", PartyForge.Capabilities.inventory(reader))
@@ -154,6 +229,7 @@ local commands = {
         end
     end,
     party = openPartyPanel,
+    og = openGroupNode,
     opengroup = function(argument)
         argument = argument:lower()
         if argument == "on" then
@@ -236,6 +312,6 @@ SlashCmdList.PARTYFORGEDIAG = function(input)
     if handler then
         handler(argument)
     else
-        report("commands: inventory, native on|off|snapshot, ping, party, opengroup on|off, status, clear")
+        report("commands: inventory, native on|off|snapshot, ping, party, og, opengroup on|off, status, clear")
     end
 end
