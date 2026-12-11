@@ -9,6 +9,7 @@
 
 Log.lua
 NativeCapture.lua
+CatalogCapture.lua
 Bucket.lua
 Ping.lua
 PartyEvents.lua

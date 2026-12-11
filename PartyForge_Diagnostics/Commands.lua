@@ -273,6 +273,11 @@ local function openGroupNode(argument)
 end
 
 local commands = {
+    catalog = function()
+        local data = ns.CatalogCapture.capture(reader)
+        record("catalog", data)
+        report(ns.CatalogCapture.summary(data))
+    end,
     inventory = function()
         record("inventory", PartyForge.Capabilities.inventory(reader))
         report("inventory recorded")
@@ -381,6 +386,6 @@ SlashCmdList.PARTYFORGEDIAG = function(input)
     if handler then
         handler(argument)
     else
-        report("commands: inventory, native on|off|snapshot, ping, party, og, opengroup on|off, status, clear")
+        report("commands: catalog, inventory, native on|off|snapshot, ping, party, og, opengroup on|off, status, clear")
     end
 end
