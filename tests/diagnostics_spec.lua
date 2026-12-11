@@ -393,15 +393,48 @@ describe("OpenGroup network readout", function()
                 { name = "Gone User", shard = 3, level = 60, seen = 1, live = false },
             },
             sent = { sent = 4, refused = 1, throttled = 0, overflow = 0 },
-            received = { received = 6, malformed = 1, overBudget = 0 },
+            received = { received = 6, malformed = 1, overBudget = 0, relayed = 3 },
             failures = { count = 0 },
             pings = { { name = "Partner", shard = 12, seconds = 0.42 } },
+            listingCount = 2,
+            listingStats = { stored = 4, stale = 1, delisted = 1, expired = 0, unconfirmedDropped = 1 },
+        }
+    end
+
+    local function listings()
+        return {
+            {
+                leader = "Og Lead",
+                shard = 12,
+                size = 2,
+                need = 5,
+                age = 30,
+                hops = 0,
+                category = 2,
+                activities = { 1234 },
+                title = "Scholo",
+                note = "need heals",
+                unconfirmed = false,
+            },
+            {
+                leader = "Far Lead",
+                shard = 3,
+                size = 1,
+                need = 7,
+                age = 5,
+                hops = 1,
+                category = 2,
+                activities = { 99, 100 },
+                title = "",
+                unconfirmed = true,
+            },
         }
     end
 
     local function withNode(world, pinged)
         world.globals.PartyForge.OpenGroup = {
             status = status,
+            listings = listings,
             ping = function(name)
                 pinged[#pinged + 1] = name
                 return "token"
@@ -424,16 +457,20 @@ describe("OpenGroup network readout", function()
         world.slash("og")
 
         assert.are.same({
-            "PartyForge Diagnostics: OpenGroup network: shard 47, 2 peers, 1 queued",
+            "PartyForge Diagnostics: OpenGroup network: shard 47, 2 peers, 2 listings, 1 queued",
             "PartyForge Diagnostics:   sent 4, refused 1, throttled 0, dropped 0; "
                 .. "received 6, malformed 1, over budget 0, errors 0",
+            "PartyForge Diagnostics:   listings: 4 kept, 1 stale, 3 relayed, 1 delisted, 0 expired, "
+                .. "1 unconfirmed dropped",
             "PartyForge Diagnostics:   Og User: shard 12, level 58, 0.6.3-beta",
             "PartyForge Diagnostics:   Gone User: shard 3, level 60, version unknown, offline",
+            "PartyForge Diagnostics:   Og Lead: Scholo, shard 12, 2 in group, 30s old, 0 hops",
+            "PartyForge Diagnostics:   Far Lead: activity 99, shard 3, 1 in group, 5s old, 1 hops, unconfirmed",
             "PartyForge Diagnostics:   ping reply from Partner on shard 12 in 0.4s",
         }, world.printed)
     end)
 
-    it("logs a snapshot without OpenGroup users' names", function()
+    it("logs a snapshot without OpenGroup users' names or listing text", function()
         local world = harness.new()
         withNode(world, {})
 
@@ -443,6 +480,20 @@ describe("OpenGroup network readout", function()
         assert.are.equal(2, entry.data.peerCount)
         assert.are.same({ shard = 12, level = 58, version = "0.6.3-beta", live = true }, entry.data.peers[1])
         assert.is_nil(entry.data.peers[1].name)
+        assert.are.same({
+            shard = 12,
+            category = 2,
+            activityCount = 1,
+            size = 2,
+            need = 5,
+            hops = 0,
+            age = 30,
+            unconfirmed = false,
+            titleLength = 6,
+            noteLength = 10,
+        }, entry.data.listings[1])
+        assert.is_nil(entry.data.listings[2].noteLength)
+        assert.are.equal(0, entry.data.listings[2].titleLength)
     end)
 
     it("pings a named player and explains usage", function()

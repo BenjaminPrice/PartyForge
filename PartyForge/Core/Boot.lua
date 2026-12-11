@@ -16,6 +16,7 @@ local Player = ns.Player
 local reader = ns.Access.new(_G)
 local frame = CreateFrame("Frame")
 local node
+local listings
 local shardSeenInChat
 local tokenCounter = 0
 local failures = { count = 0 }
@@ -130,6 +131,7 @@ local function start()
         clock = clock,
         send = sendWhisper,
     })
+    listings = ns.OpenGroupListings.new({ now = now })
     node = ns.OpenGroupNode.new({
         now = now,
         clock = clock,
@@ -152,6 +154,8 @@ local function start()
         end,
         groupDistribution = groupDistribution,
         newToken = newToken,
+        random = math.random,
+        listings = listings,
         passive = reader:call("C_AddOns", "IsAddOnLoaded", Boot.OPENGROUP_ADDON).value == true,
     })
 
@@ -244,6 +248,13 @@ function Boot.status()
     local status = node:status()
     status.failures = { count = failures.count, last = failures.last }
     return status
+end
+
+function Boot.listings()
+    if not listings then
+        return nil
+    end
+    return listings:snapshot()
 end
 
 function Boot.ping(name)

@@ -8,7 +8,10 @@ PartyForge takes part in the [OpenGroup](https://github.com/openmap-world/opengr
 
 - a hello to known OpenGroup users, the guild and the party or raid at login, and to the party when it changes;
 - a hello to online friends, players you whisper with and players other OpenGroup users introduce, each at most once per 30 minutes;
-- answers to hellos and pings, and introductions of up to 20 known users.
+- answers to hellos and pings, and introductions of up to 20 known users;
+- group listings from OpenGroup users, passed on as OpenGroup does: each new or refreshed listing goes to up to 3 known users (other shards first) for at most two hops, and up to 5 fresh listings go to anyone who says hello.
+
+Listings are kept in memory only: up to 300, each for 5 minutes after its leader last sent it. A listing that arrives second-hand gets a hello to its leader and is dropped after a minute unless the leader confirms it. Removals (delists) are applied and passed on the same way. PartyForge does not publish listings of its own yet.
 
 Sending is limited to a burst of 8 messages, then one per second; each sender gets a burst of 20 incoming messages, then one per second. Known users (name, shard, level, version, last heard) are kept for up to a week, at most 600, in `SavedVariables/PartyForge.lua`. "No player named …" lines caused by these whispers are hidden. When OpenGroup is installed too, PartyForge only listens.
 
@@ -40,8 +43,8 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 | `/pfdiag native snapshot` | Records the same information for the group browser's current results immediately |
 | `/pfdiag ping <Name>` / `party` / `raid` / `guild` | Sends a small addon message on the `PFDiag` prefix; other testers running the addon answer automatically. Records the send result and each reply's round-trip time |
 | `/pfdiag party` | Opens a panel of party actions (invite, leave, ready check and answers, role, accept and decline invites), each also available one second after the click where relevant. Records the game events that follow each action, plus incoming invites and ready checks while the panel has been opened |
-| `/pfdiag og` | Shows the OpenGroup network state: shard, known users, queue and message counts, ping replies |
-| `/pfdiag og log` | Records that state, without OpenGroup users' names |
+| `/pfdiag og` | Shows the OpenGroup network state: shard, known users, listings, queue and message counts, ping replies |
+| `/pfdiag og log` | Records that state, without OpenGroup users' names or listing titles and notes |
 | `/pfdiag og ping <Name>` | Sends an OpenGroup ping; OpenGroup and PartyForge users reply |
 | `/pfdiag opengroup on` / `off` | Counts messages received on the `OpenGroup` prefix by type, size and channel, without content or senders |
 | `/pfdiag status` | Shows the number of stored entries |

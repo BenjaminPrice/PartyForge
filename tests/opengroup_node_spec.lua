@@ -40,6 +40,11 @@ local function newNode(options)
         short = Player.short,
         isMe = isMe,
     })
+    world.listings = ns.OpenGroupListings.new({
+        now = function()
+            return world.now
+        end,
+    })
     world.node = Node.new({
         now = function()
             return world.now
@@ -79,6 +84,10 @@ local function newNode(options)
             world.tokens = world.tokens + 1
             return "tok" .. world.tokens
         end,
+        random = options.random or function(n)
+            return n
+        end,
+        listings = world.listings,
         passive = options.passive,
     })
 
@@ -232,7 +241,7 @@ describe("OpenGroupNode inbound guards", function()
         assert.are.equal(5, world.node.stats.overBudget)
     end)
 
-    it("counts message kinds it does not act on yet", function()
+    it("counts message kinds that need no reply", function()
         local world = newNode()
 
         world.receive(Upstream.unlist("Ji Unit", 3), "Ji Unit")
@@ -478,5 +487,244 @@ describe("OpenGroupNode housekeeping", function()
         assert.are.equal("0.6.3-beta", status.peers[1].version)
         assert.is_true(status.peers[1].live)
         assert.are.equal(1, status.sent.sent)
+    end)
+end)
+
+local function upstreamListing(fields)
+    local listing = {
+        leader = "Lead Er",
+        seq = 1,
+        shard = 30,
+        level = 60,
+        size = 2,
+        age = 0,
+        hops = 0,
+        class = "WARRIOR",
+        need = 7,
+        cat = 2,
+        acts = { 1234 },
+        title = "Strat run",
+        note = "need heals",
+    }
+    for key, value in pairs(fields or {}) do
+        listing[key] = value
+    end
+    return Upstream.listing(listing)
+end
+
+local function parsedTo(wire, name)
+    local out = {}
+    for _, message in ipairs(messagesTo(wire, name)) do
+        local kind, data = Upstream.parse(message)
+        out[#out + 1] = { kind = kind, data = data }
+    end
+    return out
+end
+
+local function relayWorld(options)
+    local world = newNode(options)
+    world.peers:add("Far A", 12, 60)
+    world.peers:add("Far B", 13, 60)
+    world.peers:add("Near A", 30, 60)
+    world.peers:add("Near B", 30, 60)
+    return world
+end
+
+describe("OpenGroupNode listings", function()
+    it("keeps a leader's own listing under the sender's name and passes it on, other shards first", function()
+        local world = relayWorld()
+
+        world.receive(upstreamListing({ leader = "lead er" }), "Lead Er")
+
+        local held = world.listings:get("Lead Er")
+        assert.are.equal("Strat run", held.title)
+        assert.is_nil(held.unconfirmed)
+        local wire = world.flush()
+        assert.are.same({ "Far A", "Far B", "Near A" }, {
+            wire[1].to,
+            wire[2].to,
+            wire[3].to,
+        })
+        assert.are.equal(3, #wire)
+        local kind, relayed = Upstream.parse(wire[1].message)
+        assert.are.equal("L1", kind)
+        assert.are.equal("Lead Er", relayed.leader)
+        assert.are.equal(1, relayed.hops)
+        assert.are.equal(0, relayed.age)
+        assert.are.equal("need heals", relayed.note)
+        assert.are.equal(3, world.node.stats.relayed)
+        assert.are.same({ shard = 0, level = 0, seen = START }, world.saved["Lead Er"])
+    end)
+
+    it("shuffles relay targets within each group", function()
+        local world = relayWorld({
+            random = function()
+                return 1
+            end,
+        })
+        world.peers:add("Far C", 14, 60)
+
+        world.receive(upstreamListing(), "Lead Er")
+
+        local wire = world.flush()
+        assert.are.same({ "Far B", "Far C", "Far A" }, { wire[1].to, wire[2].to, wire[3].to })
+    end)
+
+    it("marks a passed-on listing unconfirmed and says hello to its leader once", function()
+        local world = relayWorld()
+
+        world.receive(upstreamListing({ hops = 1, age = 20 }), "Near A")
+        world.now = START + 10
+        world.receive(upstreamListing({ hops = 1, seq = 2 }), "Far A")
+
+        assert.is_true(world.listings:get("Lead Er").unconfirmed)
+        local wire = world.flush()
+        assert.are.same({ HELLO_OURS }, messagesTo(wire, "Lead Er"))
+        local relayed = parsedTo(wire, "Far B")
+        assert.are.equal(2, #relayed)
+        assert.are.equal(2, relayed[1].data.hops)
+        assert.are.equal(20, relayed[1].data.age)
+        local toFirstSender = parsedTo(wire, "Near A")
+        assert.are.equal(1, #toFirstSender)
+        assert.are.equal(2, toFirstSender[1].data.seq)
+    end)
+
+    it("confirms a passed-on listing when the leader's own copy arrives, without passing it on again", function()
+        local world = relayWorld()
+        world.receive(upstreamListing({ hops = 1, seq = 4 }), "Near A")
+        world.flush()
+
+        world.receive(upstreamListing({ seq = 4 }), "Lead Er")
+
+        assert.is_nil(world.listings:get("Lead Er").unconfirmed)
+        assert.are.same({}, world.flush())
+        world.now = START + 61
+        world.node:tick()
+        assert.is_not_nil(world.listings:get("Lead Er"))
+    end)
+
+    it("drops an unconfirmed listing after a minute and any listing after five", function()
+        local world = relayWorld()
+        world.receive(upstreamListing({ hops = 1 }), "Near A")
+        world.receive(upstreamListing({ leader = "Other Lead" }), "Other Lead")
+
+        world.now = START + 60
+        world.node:tick()
+        assert.is_not_nil(world.listings:get("Lead Er"))
+        world.now = START + 61
+        world.node:tick()
+        assert.is_nil(world.listings:get("Lead Er"))
+
+        world.now = START + 300
+        world.node:tick()
+        assert.is_not_nil(world.listings:get("Other Lead"))
+        world.now = START + 301
+        world.node:tick()
+        assert.is_nil(world.listings:get("Other Lead"))
+    end)
+
+    it("does not pass on a listing that has made two hops", function()
+        local world = relayWorld()
+
+        world.receive(upstreamListing({ hops = 2 }), "Near A")
+
+        assert.are.same({}, messagesTo(world.flush(), "Far A"))
+        assert.is_not_nil(world.listings:get("Lead Er"))
+    end)
+
+    it("ignores a repeat within forty-five seconds and accepts it as a refresh after", function()
+        local world = relayWorld()
+        world.receive(upstreamListing(), "Lead Er")
+        world.flush()
+
+        world.now = START + 45
+        world.receive(upstreamListing(), "Lead Er")
+        assert.are.same({}, world.flush())
+
+        world.now = START + 46
+        world.receive(upstreamListing(), "Lead Er")
+        assert.are.equal(3, #world.flush())
+        assert.are.equal(1, world.listings.stats.stale)
+    end)
+
+    it("ignores listings led by ourselves or ignored players", function()
+        local world = relayWorld({ ignored = { Pest = true } })
+
+        world.receive(upstreamListing({ leader = "Me Self", hops = 1 }), "Near A")
+        world.receive(upstreamListing({ leader = "Pest", hops = 1 }), "Near A")
+
+        assert.are.equal(0, world.listings:count())
+        assert.are.same({}, world.flush())
+    end)
+
+    it("removes a delisted listing and passes the delist on", function()
+        local world = relayWorld()
+        world.receive(upstreamListing({ seq = 5 }), "Lead Er")
+        world.flush()
+
+        world.receive(Upstream.unlist("Lead Er", 4), "Lead Er")
+        assert.is_not_nil(world.listings:get("Lead Er"))
+
+        world.receive(Upstream.unlist("Someone", 5), "Lead Er")
+        assert.is_nil(world.listings:get("Lead Er"))
+        assert.are.same({ "U1;Someone;5" }, messagesTo(world.flush(), "Far A"))
+    end)
+
+    it("removes without passing on a delist of sequence zero", function()
+        local world = relayWorld()
+        world.receive(upstreamListing({ seq = 0 }), "Lead Er")
+        world.flush()
+
+        world.receive(Upstream.unlist("Lead Er", 0), "Lead Er")
+
+        assert.is_nil(world.listings:get("Lead Er"))
+        assert.are.same({}, world.flush())
+    end)
+
+    it("sends up to five fresh listings, newest first, to a new hello before introductions", function()
+        local world = newNode()
+        world.peers:add("Far A", 12, 60)
+        for index = 1, 7 do
+            world.now = START + index
+            local hops = index == 7 and 2 or 0
+            world.receive(upstreamListing({ leader = "Lead " .. index, hops = hops }), "Lead " .. index)
+        end
+        world.receive(upstreamListing({ leader = "Ji Unit" }), "Ji Unit")
+        world.flush()
+        world.now = START + 20
+
+        world.receive(Upstream.hello(12, 58), "Ji Unit")
+
+        local sent = parsedTo(world.flush(), "Ji Unit")
+        assert.are.equal("A1", sent[1].kind)
+        local leaders = {}
+        for index = 2, 6 do
+            assert.are.equal("L1", sent[index].kind)
+            leaders[#leaders + 1] = sent[index].data.leader
+        end
+        assert.are.same({ "Lead 7", "Lead 6", "Lead 5", "Lead 4", "Lead 3" }, leaders)
+        assert.are.equal(2, sent[2].data.hops)
+        assert.are.equal(1, sent[3].data.hops)
+        assert.are.equal(13, sent[2].data.age)
+        assert.are.equal("X1", sent[7].kind)
+    end)
+
+    it("keeps listings but sends nothing while OpenGroup is installed", function()
+        local world = relayWorld({ passive = true })
+
+        world.receive(upstreamListing({ hops = 1 }), "Near A")
+
+        assert.is_true(world.listings:get("Lead Er").unconfirmed)
+        assert.are.same({}, world.flush())
+    end)
+
+    it("reports listing counts in status", function()
+        local world = relayWorld()
+        world.receive(upstreamListing(), "Lead Er")
+
+        local status = world.node:status()
+
+        assert.are.equal(1, status.listingCount)
+        assert.are.equal(1, status.listingStats.stored)
     end)
 end)
