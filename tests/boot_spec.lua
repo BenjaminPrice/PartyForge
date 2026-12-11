@@ -436,6 +436,40 @@ describe("PartyForge boot", function()
         assert.are.same({ count = 0 }, ji.api().OpenGroup.status().failures)
     end)
 
+    it("lists group posts from world channels, except the player's own, for ten minutes", function()
+        local hidden = secret.new()
+        local world = GameWorld.new()
+        local ji = world.client(horde("Ji", "Unit", {
+            lfgList = FakeCatalog.lfgList(),
+            secrets = { [hidden] = true },
+            guids = { ["Player-1"] = "PRIEST", [hidden] = "MAGE" },
+        }))
+        world.loginAll()
+
+        local function say(text, author, channel, guid)
+            ji.fire("CHAT_MSG_CHANNEL", text, author, "", "2. " .. channel, "", "", 0, 2, channel, 0, 1, guid)
+        end
+        say("LFM BRD 3/5 need heals", "Lead Er", "LookingForGroup 47", "Player-1")
+        say("LFG BRD tank", "Ji Unit", "LookingForGroup 47")
+        say("LFM BRD need tank", "Guild Er", "MyGuildChannel")
+        say("WTS bags", "Sell Er", "Trade 47")
+        say("LFM BRD need tank", "Hid Den", "Trade 47", hidden)
+
+        assert.is_nil(ji.api().Discovery.get("chat:Hid Den").owner.classFile)
+        local listings = ji.api().Discovery.list({ sources = { "chat" }, kinds = { "group" }, role = "healer" })
+        assert.are.equal(1, #listings)
+        assert.are.equal("Lead Er", listings[1].owner.name)
+        assert.are.equal("PRIEST", listings[1].owner.classFile)
+        assert.are.equal("LookingForGroup", listings[1].where.channel)
+        assert.are.equal("Blackrock Depths", listings[1].activityInfo[1].name)
+        assert.are.same({ count = 2 }, ji.api().Discovery.sources().chat)
+        assert.are.equal("group", ji.api().Discovery.parsePost("LF1M BRD heals").kind)
+
+        world.advance(605)
+        assert.are.same({}, ji.api().Discovery.list({ sources = { "chat" } }))
+        assert.are.equal(0, ji.api().OpenGroup.status().failures.count)
+    end)
+
     it("has an empty discovery store before login", function()
         local ji = GameWorld.new().client(horde("Ji", "Unit"))
 
