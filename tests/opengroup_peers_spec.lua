@@ -36,12 +36,12 @@ describe("OpenGroupPeers", function()
 
     it("adds, updates and keeps saved fields only", function()
         local world = newPeers()
-        world.peers:add("Ji Unit", 47, 55, "PartyForge-0.1.0")
+        world.peers:add("Ji Unit", 47, 55, "PF-0.1.0")
         world.now = world.now + 5
         world.peers:add("Ji Unit", nil, nil, "")
 
         assert.are.same(
-            { ["Ji Unit"] = { shard = 47, level = 55, seen = 10 * DAY + 5, version = "PartyForge-0.1.0" } },
+            { ["Ji Unit"] = { shard = 47, level = 55, seen = 10 * DAY + 5, version = "PF-0.1.0" } },
             world.saved
         )
     end)

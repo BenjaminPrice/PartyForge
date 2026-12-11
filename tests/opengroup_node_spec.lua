@@ -63,7 +63,7 @@ local function newNode(options)
         level = function()
             return 60
         end,
-        clientVersion = "PartyForge-0.1.0",
+        clientVersion = "PF-0.1.0",
         isMe = isMe,
         short = Player.short,
         isIgnored = function(name)
@@ -102,8 +102,8 @@ local function newNode(options)
     return world
 end
 
-local HELLO_OURS = "H1;47;60;0.6.2;PartyForge-0.1.0"
-local ANSWER_OURS = "A1;47;60;0.6.2;PartyForge-0.1.0"
+local HELLO_OURS = "H1;47;60;0.6.2;PF-0.1.0"
+local ANSWER_OURS = "A1;47;60;0.6.2;PF-0.1.0"
 
 local function messagesTo(wire, name)
     local out = {}
@@ -138,7 +138,7 @@ describe("OpenGroupNode hello", function()
         local kind, data = Upstream.parse(world.flush()[1].message)
 
         assert.are.equal("A1", kind)
-        assert.are.same({ shard = 47, level = 60, shown = "0.6.2", version = "PartyForge-0.1.0" }, data)
+        assert.are.same({ shard = 47, level = 60, shown = "0.6.2", version = "PF-0.1.0" }, data)
         assert.is_nil(Upstream.versionNumber(data.version))
     end)
 
@@ -359,7 +359,7 @@ describe("OpenGroupNode shard changes", function()
         assert.is_true(world.node:refreshShard())
         local wire = world.flush()
         assert.are.equal(15, #wire)
-        assert.are.equal("H1;48;60;0.6.2;PartyForge-0.1.0", wire[1].message)
+        assert.are.equal("H1;48;60;0.6.2;PF-0.1.0", wire[1].message)
         assert.are.same({}, messagesTo(wire, "Peer 1"))
 
         world.now = START + 10

@@ -4,7 +4,7 @@ A Dungeon Finder and Party Finder addon for WoW Forever. It is in early developm
 
 ## OpenGroup network
 
-PartyForge takes part in the [OpenGroup](https://github.com/openmap-world/opengroup) addon network without OpenGroup being installed. It speaks OpenGroup's message format as its own client, identifying itself as `PartyForge-<version>` (cut to the 16 characters OpenGroup reads) and protocol level 0.6.2. It exchanges invisible addon whispers on the `OpenGroup` prefix:
+PartyForge takes part in the [OpenGroup](https://github.com/openmap-world/opengroup) addon network without OpenGroup being installed. It speaks OpenGroup's message format as its own client, identifying itself as `PF-<version>` (OpenGroup reads at most 16 characters) and protocol level 0.6.2. It exchanges invisible addon whispers on the `OpenGroup` prefix:
 
 - a hello to known OpenGroup users, the guild and the party or raid at login, and to the party when it changes;
 - a hello to online friends, players you whisper with and players other OpenGroup users introduce, each at most once per 30 minutes;

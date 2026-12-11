@@ -9,7 +9,7 @@ local function horde(first, surname, options)
 end
 
 describe("PartyForge boot", function()
-    it("advertises its version, cut to OpenGroup's sixteen characters", function()
+    it("advertises its short client name and full version", function()
         local world = GameWorld.new()
         local ji = world.client(horde("Ji", "Unit", { guild = "Forge" }))
         world.loginAll()
@@ -17,9 +17,9 @@ describe("PartyForge boot", function()
         world.advance(11)
 
         local _, data = Upstream.parse(world.sentBy("Ji Unit", "GUILD")[1].message)
-        assert.are.equal("PartyForge-0.0.0", data.version)
+        assert.are.equal("PF-0.0.0-dev", data.version)
         assert.are.equal("0.6.2", data.shown)
-        assert.are.equal(16, #data.version)
+        assert.is_true(#data.version <= 16)
         assert.is_not_nil(ji.api().OpenGroup.status())
     end)
 
@@ -41,11 +41,11 @@ describe("PartyForge boot", function()
         world.advance(15)
 
         assert.is_true(ji.prefixes.OpenGroup)
-        assert.are.equal("H1;47;60;0.6.2;PartyForge-0.0.0", world.sentBy("Ji Unit", "GUILD")[1].message)
+        assert.are.equal("H1;47;60;0.6.2;PF-0.0.0-dev", world.sentBy("Ji Unit", "GUILD")[1].message)
         local saved = ji.db().peers.Horde["Bo Dax"]
         assert.are.equal(52, saved.level)
         assert.are.equal(47, saved.shard)
-        assert.are.equal("PartyForge-0.0.0", saved.version)
+        assert.are.equal("PF-0.0.0-dev", saved.version)
         assert.is_not_nil(bo.db().peers.Horde["Ji Unit"])
         assert.are.equal(1, ji.db().schema)
     end)
@@ -134,7 +134,7 @@ describe("PartyForge boot", function()
 
         local kind, data = Upstream.parse(replies[1])
         assert.are.equal("A1", kind)
-        assert.are.equal("PartyForge-0.0.0", data.version)
+        assert.are.equal("PF-0.0.0-dev", data.version)
         assert.are.equal("0.6.3-beta", ji.db().peers.Horde["Og User"].version)
     end)
 
@@ -163,7 +163,7 @@ describe("PartyForge boot", function()
         world.advance(11)
 
         assert.are.equal(31, ji.api().OpenGroup.status().shard)
-        assert.are.equal("H1;31;60;0.6.2;PartyForge-0.0.0", world.sentBy("Ji Unit", "GUILD")[1].message)
+        assert.are.equal("H1;31;60;0.6.2;PF-0.0.0-dev", world.sentBy("Ji Unit", "GUILD")[1].message)
     end)
 
     it("greets the party when the roster changes", function()

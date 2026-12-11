@@ -143,7 +143,7 @@ local function start()
         level = function()
             return Player.level(reader)
         end,
-        clientVersion = "PartyForge-" .. tostring(ns.version),
+        clientVersion = "PF-" .. tostring(ns.version),
         isMe = isMe,
         short = Player.short,
         isIgnored = isIgnored,
