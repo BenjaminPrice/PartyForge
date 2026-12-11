@@ -21,17 +21,20 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 
 ## Diagnostics addon
 
-`PartyForge_Diagnostics` is a separate development addon that records what the game client exposes to addons. It is never included in the release archive. Install it next to `PartyForge` and use:
+`PartyForge_Diagnostics` is a separate development addon that records what the game client exposes to addons. It is never included in the release archive. `make package` also builds `dist/PartyForge-testers-<version>.zip` with both addons and a tester guide (`PartyForge_Diagnostics/TESTING.md`).
 
 | Command | Effect |
 |---|---|
-| `/pfdiag inventory` | Records the client build, which group finder, chat and party APIs exist, and chat lockdown state |
+| `/pfdiag inventory` | Records the client build, which group finder, chat and party APIs exist, and chat restriction state |
 | `/pfdiag native on` / `off` | While on, each search you run in the game's group browser records, per result, whether each field was readable, empty or hidden, plus activity IDs, group size, listing age and assigned role counts |
-| `/pfdiag native snapshot` | Records the same information for the group browser's current results immediately, for example a few seconds after a search once player names have loaded |
+| `/pfdiag native snapshot` | Records the same information for the group browser's current results immediately |
+| `/pfdiag ping <Name>` / `party` / `raid` / `guild` | Sends a small addon message on the `PFDiag` prefix; other testers running the addon answer automatically. Records the send result and each reply's round-trip time |
+| `/pfdiag party` | Opens a panel of party actions (invite, leave, ready check and answers, role, accept and decline invites), each also available one second after the click where relevant. Records the game events that follow each action, plus incoming invites and ready checks while the panel has been opened |
+| `/pfdiag opengroup on` / `off` | Counts messages received on the `OpenGroup` prefix by type, size and channel, without content or senders |
 | `/pfdiag status` | Shows the number of stored entries |
 | `/pfdiag clear` | Deletes stored entries |
 
-Nothing runs until you type a command, and the addon never searches, invites or sends messages itself. Player names, GUIDs, realms, chat and locations are not recorded; for listing titles and notes only their length is kept. Up to 200 entries are kept in `WTF/Account/<account>/SavedVariables/PartyForge_Diagnostics.lua`, written when you log out or `/reload`.
+Nothing runs until you type a command. The addon never searches, posts chat or performs party actions on its own; it only sends `PFDiag` addon messages for pings and their automatic replies. Entries include tester character names from pings, invites and ready checks. Group browser captures keep no player names, GUIDs or locations, and only the length of listing titles and notes. Up to 200 entries are kept in `WTF/Account/<account>/SavedVariables/PartyForge_Diagnostics.lua`, written when you log out or `/reload`.
 
 ## License
 

@@ -9,4 +9,11 @@
 
 Log.lua
 NativeCapture.lua
+Bucket.lua
+Ping.lua
+PartyEvents.lua
+ActionRecorder.lua
+PartyActions.lua
+PartyPanel.lua
+OpenGroupObserver.lua
 Commands.lua
