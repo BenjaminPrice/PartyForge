@@ -80,6 +80,8 @@ describe("BrowserModel rows", function()
                 size = "3/5",
                 sizeValue = 3,
                 badges = "OG",
+                badgeList = { "OG" },
+                section = "group",
                 age = 60,
                 ageText = "1m",
             },
@@ -203,15 +205,12 @@ describe("BrowserModel rows", function()
         assert.are.same({ "chat:Near" }, keys(rowsFor(world, state)))
     end)
 
-    it("passes kind, activity, role and level filters to the store", function()
+    it("passes activity, role and level filters to the store", function()
         local state = Model.defaultState()
         assert.are.same({}, Model.storeFilter(state, 58))
 
-        state.kind, state.activities, state.role, state.fitsLevel = "player", { 811 }, "healer", true
-        assert.are.same(
-            { kinds = { "player" }, activities = { 811 }, role = "healer", level = 58 },
-            Model.storeFilter(state, 58)
-        )
+        state.activities, state.role, state.fitsLevel = { 811 }, "healer", true
+        assert.are.same({ activities = { 811 }, role = "healer", level = 58 }, Model.storeFilter(state, 58))
 
         local world = newWorld()
         world.store:put(listing({ roles = { healer = true } }))
@@ -227,7 +226,7 @@ describe("BrowserModel rows", function()
         assert.is_false(rowsFor(world, Model.defaultState(), 58)[1].levelUncertain)
     end)
 
-    it("sorts by name, activity, size and age, either way", function()
+    it("sorts newest first, by name, by activity or largest group first", function()
         local world = newWorld()
         world.store:put(listing({
             key = "opengroup:Bee",
@@ -255,17 +254,93 @@ describe("BrowserModel rows", function()
 
         assert.are.same({ "opengroup:Bee", "opengroup:Ant", "opengroup:Cat" }, keys(rowsFor(world, state)))
         assert.are.equal("", rowsFor(world, state)[3].size)
-        Model.toggleSort(state, "age")
-        assert.are.same({ "opengroup:Cat", "opengroup:Ant", "opengroup:Bee" }, keys(rowsFor(world, state)))
-        Model.toggleSort(state, "name")
+        assert.are.equal("Newest first", Model.sortLabel(state))
+        Model.setSort(state, "name")
         assert.are.same({ "opengroup:Ant", "opengroup:Bee", "opengroup:Cat" }, keys(rowsFor(world, state)))
-        Model.toggleSort(state, "activity")
+        assert.are.equal("Name", Model.sortLabel(state))
+        Model.setSort(state, "activity")
         assert.are.same({ "opengroup:Ant", "opengroup:Bee", "opengroup:Cat" }, keys(rowsFor(world, state)))
-        assert.are.same({ column = "activity", descending = false }, state.sort)
-        Model.toggleSort(state, "size")
-        assert.are.same({ "opengroup:Cat", "opengroup:Ant", "opengroup:Bee" }, keys(rowsFor(world, state)))
-        Model.toggleSort(state, "size")
+        Model.setSort(state, "size")
+        assert.are.same({ column = "size", descending = true }, state.sort)
         assert.are.same({ "opengroup:Bee", "opengroup:Ant", "opengroup:Cat" }, keys(rowsFor(world, state)))
+        Model.setSort(state, "bogus")
+        assert.are.same({ column = "age", descending = false }, state.sort)
+    end)
+
+    it("counts members per role when the source lists them", function()
+        local world = newWorld()
+        world.store:put(listing({
+            key = "native:7",
+            source = "native",
+            members = {
+                { classFile = "WARRIOR", level = 58, assignedRole = "TANK" },
+                { classFile = "PRIEST", level = 57, assignedRole = "HEALER" },
+                { classFile = "MAGE", level = 56, assignedRole = "DAMAGER" },
+            },
+        }))
+        world.store:put(listing({
+            owner = { name = "Og Lead" },
+            key = "opengroup:Og Lead",
+            members = { { classFile = "MAGE", roles = { damage = true } } },
+        }))
+        world.store:put(listing({
+            owner = { name = "Vague" },
+            key = "opengroup:Vague",
+            members = { { classFile = "DRUID", roles = { tank = true, healer = true } } },
+        }))
+
+        local byKey = {}
+        for _, row in ipairs(rowsFor(world)) do
+            byKey[row.key] = row
+        end
+
+        assert.are.same({ tank = 1, healer = 1, damage = 1 }, byKey["native:7"].roleCounts)
+        assert.are.same({ tank = 0, healer = 0, damage = 1 }, byKey["opengroup:Og Lead"].roleCounts)
+        assert.is_nil(byKey["opengroup:Vague"].roleCounts)
+        assert.are.same(
+            {
+                { classFile = "WARRIOR", level = 58, role = "tank" },
+                { classFile = "PRIEST", level = 57, role = "healer" },
+                { classFile = "MAGE", level = 56, role = "damage" },
+            },
+            Model.details(byKey["native:7"], {
+                player = {},
+                isMe = function()
+                    return false
+                end,
+                className = function() end,
+            }).members
+        )
+    end)
+
+    it("puts groups and players under their own headers, which collapse", function()
+        local world = newWorld()
+        world.store:put(listing())
+        world.store:put(listing({ key = "opengroup:Sum", owner = { name = "Sum" }, kind = "summon" }))
+        world.store:put(listing({ key = "chat:Solo", source = "chat", owner = { name = "Solo" }, kind = "player" }))
+        local state = Model.defaultState()
+        local rows = rowsFor(world, state)
+        assert.are.equal("chat:Solo", rows[1].key)
+
+        local function shape(entries)
+            local out = {}
+            for index, entry in ipairs(entries) do
+                out[index] = entry.header and (entry.label .. (entry.collapsed and " +" or " -")) or entry.key
+            end
+            return out
+        end
+
+        assert.are.same({
+            "Groups - 2 -",
+            "opengroup:Lead Er",
+            "opengroup:Sum",
+            "Players - 1 -",
+            "chat:Solo",
+        }, shape(Model.entries(rows, state)))
+        Model.toggleSection(state, "group")
+        assert.are.same({ "Groups - 2 +", "Players - 1 -", "chat:Solo" }, shape(Model.entries(rows, state)))
+        assert.are.same({ "Players - 1 -", "chat:Solo" }, shape(Model.entries({ rows[1] }, state)))
+        assert.is_false(Model.isFiltered(state))
     end)
 
     it("formats ages in seconds, minutes and hours", function()
@@ -282,27 +357,27 @@ describe("BrowserModel state", function()
         assert.are.same(Model.defaultState(), Model.restoreState(nil))
         assert.are.same(
             Model.defaultState(),
-            Model.restoreState({ kind = "raid", role = "boss", sort = { column = "x" } })
+            Model.restoreState({ kind = "raid", role = "boss", sort = { column = "x" }, collapsed = "no" })
         )
 
         local state = Model.restoreState({
-            kind = "player",
             activities = { 811, "x", 812 },
             role = "healer",
             fitsLevel = true,
             origins = { chat = false },
             text = "brd",
-            sort = { column = "size", descending = true },
+            sort = { column = "size", descending = false },
+            collapsed = { player = true, group = "yes" },
         })
 
         assert.are.same({
-            kind = "player",
             activities = { 811, 812 },
             role = "healer",
             fitsLevel = true,
             origins = { native = true, opengroup = true, chat = false, shard = true },
             text = "brd",
             sort = { column = "size", descending = true },
+            collapsed = { group = false, player = true },
         }, state)
         assert.is_nil(Model.restoreState({ activities = {} }).activities)
         assert.is_false(Model.restoreState({ fitsLevel = false }).fitsLevel)
@@ -311,9 +386,6 @@ describe("BrowserModel state", function()
     it("knows when any filter is set", function()
         assert.is_false(Model.isFiltered(Model.defaultState()))
         for _, change in ipairs({
-            function(s)
-                s.kind = "group"
-            end,
             function(s)
                 s.activities = { 811 }
             end,
@@ -413,6 +485,8 @@ describe("BrowserModel details", function()
             activityGuessed = false,
             title = nil,
             notes = { "native note", "no skips\nMS>OS" },
+            members = {},
+            zone = "Searing Gorge",
             seen = { "Group Finder search, 30s ago, in Searing Gorge", "OpenGroup, 1m ago" },
             whisper = {
                 enabled = true,
@@ -449,7 +523,7 @@ describe("BrowserModel details", function()
         assert.are.same({ enabled = true, target = "Solo" }, details.invite)
     end)
 
-    it("says why a message is missing and never contacts the player themselves", function()
+    it("shows no message when there is none and never contacts the player themselves", function()
         local world = newWorld()
         world.store:put(listing({
             owner = { name = "Me" },
@@ -461,19 +535,16 @@ describe("BrowserModel details", function()
 
         local details = detailsFor(world)
 
-        assert.are.same({ "No message." }, details.notes)
+        assert.are.same({}, details.notes)
         assert.are.same({ "OpenGroup, 1m ago, passed on by Mid Dle, not yet confirmed" }, details.seen)
         assert.are.equal("Hi! Would you like to join my group for Blackrock Depths?", details.whisper.text)
         assert.is_false(details.whisper.enabled)
         assert.are.equal("This is you.", details.whisper.reason)
         assert.are.equal("This is you.", details.invite.reason)
 
-        for status, text in pairs({
-            notProvided = "No message shared.",
-            unavailable = "Message not available from this source.",
-        }) do
+        for _, status in ipairs({ "notProvided", "unavailable" }) do
             world.store:put(listing({ note = { status = status }, owner = { name = "X" } }))
-            assert.are.same({ text }, detailsFor(world).notes)
+            assert.are.same({}, detailsFor(world).notes)
         end
 
         local same = newWorld()

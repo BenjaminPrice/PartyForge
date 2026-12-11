@@ -14,7 +14,6 @@ local Skin = {
         checkbox = "Checkbox",
         dropdown = "Dropdown",
         scrollBar = "ScrollBar",
-        sliderScrollBar = "ScrollBar",
     },
     ELVUI = {
         window = "HandlePortraitFrame",
@@ -25,7 +24,6 @@ local Skin = {
         checkbox = "HandleCheckBox",
         dropdown = "HandleDropDownBox",
         scrollBar = "HandleTrimScrollBar",
-        sliderScrollBar = "HandleScrollBar",
     },
 }
 ns.Skin = Skin

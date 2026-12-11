@@ -1,13 +1,21 @@
 local _, ns = ...
 
--- What the browser window shows, worked out from discovery listings: filter state, rows (one per
--- group however many sources reported it), details of a row, and the status and empty-list text.
--- No frames here.
+-- What the browser window shows, worked out from discovery listings: filter state, cards (one per
+-- group however many sources reported it) under Groups and Players headers, details of a card, and
+-- the status and empty-list text. No frames here.
 local BrowserModel = {
     ORIGINS = { "native", "opengroup", "chat", "shard" },
     ORIGIN_NAMES = { native = "Group Finder", opengroup = "OpenGroup", chat = "Chat", shard = "Other shards" },
-    KINDS = { "group", "player", "all" },
-    SORT_COLUMNS = { name = true, activity = true, size = true, age = true },
+    SECTIONS = { "group", "player" },
+    SECTION_NAMES = { group = "Groups", player = "Players" },
+    SECTION_OF = { group = "group", summon = "group", bgOffer = "group", player = "player", bgWant = "player" },
+    SORTS = {
+        { column = "age", label = "Newest first", descending = false },
+        { column = "name", label = "Name", descending = false },
+        { column = "activity", label = "Activity", descending = false },
+        { column = "size", label = "Largest group", descending = true },
+    },
+    MEMBER_ROLES = { TANK = "tank", HEALER = "healer", DAMAGER = "damage" },
     ROLES = { "tank", "healer", "damage" },
     ROLE_LETTERS = { tank = "T", healer = "H", damage = "D" },
     ROLE_NAMES = { tank = "tank", healer = "healer", damage = "damage" },
@@ -24,14 +32,23 @@ local ROLES = BrowserModel.ROLES
 
 function BrowserModel.defaultState()
     return {
-        kind = "all",
         activities = nil,
         role = nil,
         fitsLevel = false,
         origins = { native = true, opengroup = true, chat = true, shard = true },
         text = "",
         sort = { column = "age", descending = false },
+        collapsed = { group = false, player = false },
     }
+end
+
+local function sortFor(column)
+    for _, sort in ipairs(BrowserModel.SORTS) do
+        if sort.column == column then
+            return sort
+        end
+    end
+    return nil
 end
 
 local function isRole(value)
@@ -43,11 +60,6 @@ function BrowserModel.restoreState(saved)
     local state = BrowserModel.defaultState()
     if type(saved) ~= "table" then
         return state
-    end
-    for _, kind in ipairs(BrowserModel.KINDS) do
-        if saved.kind == kind then
-            state.kind = kind
-        end
     end
     if type(saved.activities) == "table" then
         local ids = {}
@@ -66,30 +78,30 @@ function BrowserModel.restoreState(saved)
         end
     end
     state.text = type(saved.text) == "string" and saved.text or ""
-    if type(saved.sort) == "table" and BrowserModel.SORT_COLUMNS[saved.sort.column] then
-        state.sort = { column = saved.sort.column, descending = saved.sort.descending == true }
+    local sort = type(saved.sort) == "table" and sortFor(saved.sort.column)
+    if sort then
+        state.sort = { column = sort.column, descending = sort.descending }
+    end
+    if type(saved.collapsed) == "table" then
+        for _, section in ipairs(BrowserModel.SECTIONS) do
+            state.collapsed[section] = saved.collapsed[section] == true
+        end
     end
     return state
 end
 
 function BrowserModel.isFiltered(state)
-    local default = BrowserModel.defaultState()
     for _, origin in ipairs(BrowserModel.ORIGINS) do
         if not state.origins[origin] then
             return true
         end
     end
-    return state.kind ~= default.kind
-        or state.activities ~= nil
-        or state.role ~= nil
-        or state.fitsLevel
-        or state.text ~= ""
+    return state.activities ~= nil or state.role ~= nil or state.fitsLevel or state.text ~= ""
 end
 
 -- Filters the store applies; the rest (origins, text) are applied to its result.
 function BrowserModel.storeFilter(state, level)
     return {
-        kinds = state.kind ~= "all" and { state.kind } or nil,
         activities = state.activities,
         role = state.role,
         level = state.fitsLevel and level or nil,
@@ -262,6 +274,37 @@ local function headline(listing)
     return line and (line:match("^[^\n]*")) or nil
 end
 
+-- A member's one role: the game's assigned role, or the only role an advert gives; nil otherwise.
+local function memberRole(member)
+    local assigned = BrowserModel.MEMBER_ROLES[member.assignedRole]
+    if assigned or not member.roles then
+        return assigned
+    end
+    local only
+    for _, role in ipairs(ROLES) do
+        if member.roles[role] then
+            only = only == nil and role or false
+        end
+    end
+    return only or nil
+end
+
+-- Members per role when the source lists members with roles; nil otherwise.
+local function roleCounts(listing)
+    if not listing.members or #listing.members == 0 then
+        return nil
+    end
+    local counts = { tank = 0, healer = 0, damage = 0 }
+    for _, member in ipairs(listing.members) do
+        local role = memberRole(member)
+        if not role then
+            return nil
+        end
+        counts[role] = counts[role] + 1
+    end
+    return counts
+end
+
 local function badgesOf(group)
     local seen, order = {}, {}
     local rank = { native = 1, opengroup = 2, chat = 3, shard = 4 }
@@ -283,7 +326,7 @@ local function badgesOf(group)
             order[#order + 1] = badge
         end
     end
-    return table.concat(order, "+")
+    return order
 end
 
 local function rowOf(group)
@@ -311,7 +354,11 @@ local function rowOf(group)
         levelUncertain = uncertain.level == true,
         size = sizeText(primary, guessedField(primary, "size")),
         sizeValue = primary.kind ~= "player" and primary.size or nil,
-        badges = badgesOf(group),
+        badges = table.concat(badgesOf(group), "+"),
+        badgeList = badgesOf(group),
+        section = BrowserModel.SECTION_OF[primary.kind] or "group",
+        roleCounts = roleCounts(primary),
+        zone = primary.where and primary.where.zone,
         age = age,
         ageText = BrowserModel.ageText(age),
     }
@@ -386,12 +433,47 @@ function BrowserModel.rowHints(row)
     return hints
 end
 
-function BrowserModel.toggleSort(state, column)
-    if state.sort.column == column then
-        state.sort.descending = not state.sort.descending
-    else
-        state.sort = { column = column, descending = false }
+function BrowserModel.setSort(state, column)
+    local sort = sortFor(column) or BrowserModel.SORTS[1]
+    state.sort = { column = sort.column, descending = sort.descending }
+end
+
+function BrowserModel.sortLabel(state)
+    return (sortFor(state.sort.column) or BrowserModel.SORTS[1]).label
+end
+
+-- The list as shown: a header per section with its count, then its cards unless it is collapsed.
+-- Sections without cards are left out.
+function BrowserModel.entries(rows, state)
+    local bySection = {}
+    for _, row in ipairs(rows) do
+        local list = bySection[row.section] or {}
+        bySection[row.section] = list
+        list[#list + 1] = row
     end
+    local out = {}
+    for _, section in ipairs(BrowserModel.SECTIONS) do
+        local list = bySection[section]
+        if list then
+            local collapsed = state.collapsed[section] == true
+            out[#out + 1] = {
+                header = true,
+                section = section,
+                label = string.format("%s - %d", BrowserModel.SECTION_NAMES[section], #list),
+                collapsed = collapsed,
+            }
+            if not collapsed then
+                for _, row in ipairs(list) do
+                    out[#out + 1] = row
+                end
+            end
+        end
+    end
+    return out
+end
+
+function BrowserModel.toggleSection(state, section)
+    state.collapsed[section] = not state.collapsed[section]
 end
 
 function BrowserModel.toggleActivity(state, id)
@@ -466,16 +548,6 @@ function BrowserModel.activityLabel(state, catalog)
     return #ids .. " activities"
 end
 
-local NOTE_STATES = {
-    empty = "No message.",
-    notProvided = "No message shared.",
-    unavailable = "Message not available from this source.",
-}
-
-local function noteText(field)
-    return textOf(field) or NOTE_STATES[field and field.status] or NOTE_STATES.unavailable
-end
-
 local function levels(info)
     if info.levelMin and info.levelMax then
         return string.format("%s (%d-%d)", info.name, info.levelMin, info.levelMax)
@@ -538,12 +610,13 @@ function BrowserModel.details(row, ctx)
             notes[#notes + 1] = text
         end
     end
-    if #notes == 0 then
-        notes[1] = noteText(primary.note)
-    end
     local seen = {}
     for index, listing in ipairs(row.listings) do
         seen[index] = seenLine(listing)
+    end
+    local members = {}
+    for index, member in ipairs(primary.members or {}) do
+        members[index] = { classFile = member.classFile, level = member.level, role = memberRole(member) }
     end
     local reason
     if not name then
@@ -561,6 +634,8 @@ function BrowserModel.details(row, ctx)
         levelRange = primary.levelMin and string.format("Levels %d-%d", primary.levelMin, primary.levelMax) or nil,
         title = textOf(primary.title),
         notes = notes,
+        members = members,
+        zone = primary.where and primary.where.zone,
         seen = seen,
         whisper = {
             enabled = reason == nil,

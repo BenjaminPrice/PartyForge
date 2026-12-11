@@ -38,22 +38,53 @@ local function window(client)
     return client.ui.named("PartyForgeBrowserFrame")
 end
 
-local function rows(client)
+-- The list's frames in order: section headers (with .entry) and cards (with .row).
+local function entries(client)
     local out = {}
     for _, box in ipairs(client.ui.all("WowScrollBoxList")) do
-        box:ForEachFrame(function(row)
-            out[#out + 1] = row
+        box:ForEachFrame(function(frame)
+            out[#out + 1] = frame
         end)
     end
     return out
 end
 
-local function cellTexts(row)
+local function cards(client)
     local out = {}
-    for key, cell in pairs(row.cells) do
-        out[key] = cell.text
+    for _, frame in ipairs(entries(client)) do
+        if frame.row then
+            out[#out + 1] = frame
+        end
     end
-    out.line = row.line.text
+    return out
+end
+
+local function headers(client)
+    local out = {}
+    for _, frame in ipairs(entries(client)) do
+        if frame.entry then
+            out[#out + 1] = frame.label.text
+        end
+    end
+    return out
+end
+
+local function cardTexts(card)
+    return {
+        name = card.name.text,
+        activity = card.activity.text,
+        footer = card.footer.text,
+        roles = card.roles.text,
+        size = card.size.text,
+        badges = card.badges.text,
+    }
+end
+
+local function names(client)
+    local out = {}
+    for index, card in ipairs(cards(client)) do
+        out[index] = card.row.name
+    end
     return out
 end
 
@@ -62,7 +93,18 @@ local function button(client, text)
 end
 
 local function dropdowns(client)
-    return client.ui.all("WowStyle1DropdownTemplate")
+    local list = client.ui.all("WowStyle1DropdownTemplate")
+    return { activity = list[1], role = list[2], sources = list[3], category = list[4], sort = list[5] }
+end
+
+local function fontTexts(client)
+    local texts = {}
+    for _, widget in ipairs(client.ui.created) do
+        if widget.kind == "FontString" and widget.text then
+            texts[#texts + 1] = widget.text
+        end
+    end
+    return table.concat(texts, "\n")
 end
 
 describe("Browser window", function()
@@ -91,58 +133,62 @@ describe("Browser window", function()
         local client = login()
         slash(client)
 
-        local texts = {}
-        for _, widget in ipairs(client.ui.created) do
-            if widget.kind == "FontString" and widget.text then
-                texts[#texts + 1] = widget.text
-            end
-        end
-        local joined = table.concat(texts, "\n")
+        local joined = fontTexts(client)
         assert.is_truthy(joined:find("No listings yet.", 1, true))
         assert.is_truthy(joined:find("No OpenGroup users heard yet.", 1, true))
         assert.is_truthy(joined:find("Group Finder not searched", 1, true))
-        assert.is_truthy(joined:find("Select a listing to see its details.", 1, true))
-        assert.are.same({}, rows(client))
+        assert.are.same({}, entries(client))
     end)
 
-    it("shows chat posts as they arrive and offers to whisper the poster", function()
+    it("shows chat posts as cards under a Groups header and whispers the poster", function()
         local client = login()
         slash(client)
 
         say(client, "LFM BRD need heals", "Lead Er")
         client.world.advance(1)
 
-        local list = rows(client)
-        assert.are.equal(1, #list)
+        assert.are.same({ "Groups - 1" }, headers(client))
+        local card = cards(client)[1]
         assert.are.same({
-            level = "",
             name = "Lead Er",
             activity = "Blackrock Depths",
-            roles = "|A:groupfinder-icon-role-micro-heal:12:12|aH",
+            footer = "|cffc8c8c8LFM BRD need heals|r",
+            roles = "|cff9d9d9dNeeds |r|A:groupfinder-icon-role-large-heal:18:18|a",
             size = "?/5",
-            source = "Chat",
-            age = "1s",
-            line = "LFM BRD need heals",
-        }, cellTexts(list[1]))
+            badges = "|cffffb84dChat|r|cff9d9d9d  ·  |r1s",
+        }, cardTexts(card))
+        assert.is_false(card.invite:IsShown())
+        assert.is_true(card.whisper:IsEnabled())
 
-        local whisper, invite = button(client, "Whisper..."), button(client, "Invite")
-        assert.is_false(whisper:IsEnabled())
-        whisper:Click()
-        assert.are.same({}, client.ui.whispers)
-        list[1]:Click()
-
-        assert.is_true(list[1].selectedTexture:IsShown())
-        assert.is_true(whisper:IsEnabled())
-        assert.is_false(invite:IsEnabled())
-        whisper:Click()
-        invite:Click()
+        card.whisper:Click()
         assert.are.same(
             { { name = "Lead Er", text = "Hi! I'd like to join your Blackrock Depths group. Level 57 Priest." } },
             client.ui.whispers
         )
-        assert.are.same({}, client.ui.invites)
-        invite:fire("OnEnter")
-        assert.are.same({ "Groups invite you: whisper the leader." }, { client.ui.tooltip[1] })
+        card.whisper:fire("OnEnter")
+        assert.are.equal("Opens a whisper you can edit; nothing is sent until you press Enter.", client.ui.tooltip[1])
+    end)
+
+    it("shows a card's details beside the window while it is hovered", function()
+        local client = login()
+        slash(client)
+        say(client, "LFM strat need priest", "Lead Er")
+        client.world.advance(1)
+
+        local card = cards(client)[1]
+        card:fire("OnEnter")
+
+        local tooltip = client.ui.tooltip
+        assert.are.equal(card, tooltip.owner)
+        assert.are.same({ "TOPLEFT", window(client), "TOPRIGHT", 4, 0 }, tooltip.point)
+        assert.are.equal("Lead Er", tooltip[1])
+        local joined = table.concat(tooltip, "\n")
+        assert.is_truthy(joined:find('"LFM strat need priest"', 1, true))
+        assert.is_truthy(joined:find("LookingForGroup chat, 1s ago", 1, true))
+        assert.is_truthy(joined:find("Roles guessed from class names in the post.", 1, true))
+        assert.is_truthy(joined:find("(guessed from the post)", 1, true))
+        card:fire("OnLeave")
+        assert.are.same({}, client.ui.tooltip)
     end)
 
     it("never whispers or invites the player themselves", function()
@@ -157,21 +203,23 @@ describe("Browser window", function()
             roles = {},
             title = { status = "unavailable" },
             note = { status = "empty" },
-            where = {},
+            where = { zone = "Orgrimmar" },
             freshness = { sentAt = 1000, expiresAt = 1300 },
             trust = { confirmed = true, hops = 0 },
             reachability = { contact = "whisper", structuredRequest = false },
         })
         client.world.advance(1)
 
-        rows(client)[1]:Click()
-        button(client, "Whisper..."):Click()
-        button(client, "Invite"):Click()
+        local card = cards(client)[1]
+        assert.are.equal("|cff9d9d9dLeader zone: Orgrimmar|r", card.footer.text)
+        card.whisper:Click()
+        card.invite:Click()
 
-        assert.is_false(button(client, "Whisper..."):IsEnabled())
+        assert.is_false(card.whisper:IsEnabled())
+        assert.is_false(card.invite:IsEnabled())
         assert.are.same({}, client.ui.whispers)
         assert.are.same({}, client.ui.invites)
-        button(client, "Whisper..."):fire("OnEnter")
+        card.whisper:fire("OnEnter")
         assert.are.equal("This is you.", client.ui.tooltip[1])
     end)
 
@@ -181,62 +229,99 @@ describe("Browser window", function()
         say(client, "LFG BRD, 58 priest healer", "Solo Healer")
         client.world.advance(1)
 
-        rows(client)[1]:Click()
+        assert.are.same({ "Players - 1" }, headers(client))
+        local card = cards(client)[1]
+        assert.is_true(card.invite:IsShown())
         assert.are.same({}, client.ui.invites)
-        button(client, "Invite"):Click()
+        card.invite:Click()
 
         assert.are.same({ "Solo Healer" }, client.ui.invites)
         assert.are.same({}, client.ui.whispers)
+        card.invite:fire("OnEnter")
+        assert.are.equal("Invites this player to your group.", client.ui.tooltip[1])
     end)
 
-    it("filters by kind, role, activity and text, remembers the filters and resets them", function()
+    it("collapses a section and remembers it", function()
+        local client = login()
+        slash(client)
+        say(client, "LFM BRD need heals", "Lead Er")
+        say(client, "LFG scholo tank", "Solo Tank")
+        client.world.advance(1)
+        assert.are.same({ "Groups - 1", "Players - 1" }, headers(client))
+
+        entries(client)[1]:Click()
+
+        assert.are.same({ "Groups - 1", "Players - 1" }, headers(client))
+        assert.are.same({ "Solo Tank" }, names(client))
+        assert.are.equal("+", entries(client)[1].sign.text)
+        assert.is_true(client.db().browser.filters.collapsed.group)
+        assert.is_false(button(client, "Reset"):IsEnabled())
+
+        client.ui.find("SearchBoxTemplate"):SetText("tank")
+        button(client, "Reset"):Click()
+        assert.are.same({ "Solo Tank" }, names(client))
+        assert.is_true(client.db().browser.filters.collapsed.group)
+    end)
+
+    it("filters by role, activity, source and text, and resets them", function()
         local client = login()
         slash(client)
         say(client, "LFM BRD need heals", "Lead Er")
         say(client, "LFG scholo tank", "Solo Tank")
         say(client, "LFM strat ud need tank", "Strat Lead")
         client.world.advance(1)
-        assert.are.equal(3, #rows(client))
+        assert.are.equal(3, #cards(client))
+        local menus = dropdowns(client)
 
-        button(client, "Players"):Click()
-        assert.are.equal(1, #rows(client))
-        assert.is_true(button(client, "Players").highlighted)
-        assert.are.equal("player", client.db().browser.filters.kind)
-        button(client, "All"):Click()
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(menus.role), "Tank"))
+        assert.are.equal(2, #cards(client))
+        assert.are.equal("Tank", menus.role.text)
+        assert.is_true(FakeUI.selected(FakeUI.entry(FakeUI.menu(menus.role), "Tank")))
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(menus.role), "Any role"))
 
-        local activity, role, sources = dropdowns(client)[1], dropdowns(client)[2], dropdowns(client)[3]
-        FakeUI.choose(FakeUI.entry(FakeUI.menu(role), "Tank"))
-        assert.are.equal(2, #rows(client))
-        assert.are.equal("Tank", role.text)
-        assert.is_true(FakeUI.selected(FakeUI.entry(FakeUI.menu(role), "Tank")))
-        FakeUI.choose(FakeUI.entry(FakeUI.menu(role), "Any role"))
-
-        FakeUI.choose(FakeUI.entry(FakeUI.menu(activity), "Dungeons", "Blackrock Depths"))
-        assert.are.equal(1, #rows(client))
-        assert.are.equal("Blackrock Depths", activity.text)
-        assert.is_true(FakeUI.selected(FakeUI.entry(FakeUI.menu(activity), "Dungeons", "Blackrock Depths")))
-        FakeUI.choose(FakeUI.entry(FakeUI.menu(activity), "Any activity"))
-        FakeUI.choose(FakeUI.entry(FakeUI.menu(activity), "Suitable for my level"))
-        assert.are.same({ "Lead Er" }, { rows(client)[1].cells.name.text, rows(client)[2] })
-        assert.is_true(FakeUI.selected(FakeUI.entry(FakeUI.menu(activity), "Dungeons", "Blackrock Depths")))
-        assert.is_false(FakeUI.selected(FakeUI.entry(FakeUI.menu(activity), "Dungeons", "Scholomance")))
-        FakeUI.choose(FakeUI.entry(FakeUI.menu(activity), "Any activity"))
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(menus.activity), "Dungeons", "Blackrock Depths"))
+        assert.are.same({ "Lead Er" }, names(client))
+        assert.are.equal("Blackrock Depths", menus.activity.text)
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(menus.activity), "Any activity"))
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(menus.activity), "Suitable for my level"))
+        assert.are.same({ "Lead Er" }, names(client))
+        assert.is_false(FakeUI.selected(FakeUI.entry(FakeUI.menu(menus.activity), "Dungeons", "Scholomance")))
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(menus.activity), "Any activity"))
         assert.is_nil(client.db().browser.filters.activities)
 
-        FakeUI.choose(FakeUI.entry(FakeUI.menu(sources), "Chat"))
-        assert.are.equal(0, #rows(client))
-        assert.are.equal("Sources: 3", sources.text)
-        FakeUI.choose(FakeUI.entry(FakeUI.menu(sources), "Chat"))
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(menus.sources), "Chat"))
+        assert.are.equal(0, #cards(client))
+        assert.are.equal("Sources: 3", menus.sources.text)
+        assert.is_truthy(fontTexts(client):find("3 listings hidden by your filters.", 1, true))
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(menus.sources), "Chat"))
 
         client.ui.find("SearchBoxTemplate"):SetText("strat")
-        assert.are.equal(1, #rows(client))
+        assert.are.same({ "Strat Lead" }, names(client))
         assert.is_true(button(client, "Reset"):IsEnabled())
 
         button(client, "Reset"):Click()
-        assert.are.equal(3, #rows(client))
+        assert.are.equal(3, #cards(client))
         assert.are.equal("", client.ui.find("SearchBoxTemplate").text)
         assert.is_false(button(client, "Reset"):IsEnabled())
-        assert.are.equal("all", client.db().browser.filters.kind)
+    end)
+
+    it("sorts from the sort menu", function()
+        local client = login()
+        slash(client)
+        say(client, "LFM BRD need heals", "Bee Lead")
+        client.world.advance(2)
+        say(client, "LFM scholo need heals", "Ant Lead")
+        client.world.advance(2)
+        local sort = dropdowns(client).sort
+        assert.are.same({ "Ant Lead", "Bee Lead" }, names(client))
+        assert.are.equal("Sort: Newest first", sort.text)
+
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(sort), "Name"))
+        FakeUI.choose(FakeUI.entry(FakeUI.menu(sort), "Activity"))
+
+        assert.are.equal("Sort: Activity", sort.text)
+        assert.are.same({ "Bee Lead", "Ant Lead" }, names(client))
+        assert.are.equal("activity", client.db().browser.filters.sort.column)
     end)
 
     it("restores saved filters and placement, and /pf reset centres the window", function()
@@ -244,8 +329,8 @@ describe("Browser window", function()
             savedVariables = {
                 schema = 1,
                 browser = {
-                    filters = { kind = "player", text = "tank" },
-                    placement = { x = 120, y = -40, width = 900, height = 600 },
+                    filters = { text = "tank" },
+                    placement = { x = 120, y = -40, width = 900, height = 650 },
                 },
             },
         })
@@ -257,16 +342,16 @@ describe("Browser window", function()
         assert.are.same({ { "CENTER", client.globals.UIParent, "CENTER", 120, -40 } }, frame.points)
         assert.are.equal(900, frame.width)
         assert.are.equal("tank", client.ui.find("SearchBoxTemplate").text)
-        assert.are.equal(1, #rows(client))
+        assert.are.same({ "Solo Tank" }, names(client))
 
         frame.centerX, frame.centerY = 700, 300
         frame.scripts.OnDragStop(frame)
-        assert.are.same({ x = 200, y = -100, width = 900, height = 600 }, client.db().browser.placement)
+        assert.are.same({ x = 200, y = -100, width = 900, height = 650 }, client.db().browser.placement)
 
         slash(client, "reset")
         assert.is_nil(client.db().browser.placement)
         assert.are.same({ { "CENTER", client.globals.UIParent, "CENTER", 0, 0 } }, frame.points)
-        assert.are.equal(760, frame.width)
+        assert.are.equal(860, frame.width)
     end)
 
     it("ignores a saved placement that is off the screen or too small", function()
@@ -277,15 +362,25 @@ describe("Browser window", function()
 
         local frame = window(client)
         assert.are.same({ { "CENTER", client.globals.UIParent, "CENTER", 0, 0 } }, frame.points)
-        assert.are.equal(760, frame.width)
-        assert.are.equal(520, frame.height)
+        assert.are.equal(860, frame.width)
+        assert.are.equal(600, frame.height)
+    end)
+
+    it("gives the search box the width the rest of the top row leaves", function()
+        local client = login()
+        slash(client)
+        local search = client.ui.find("SearchBoxTemplate")
+        assert.are.equal(860 - 24 - 6 - (160 + 100 + 120 + 64 + 110 + 76) - 36 - 12, search.width)
+
+        window(client):SetSize(820, 600)
+        assert.are.equal(120, search.width)
     end)
 
     it("searches the Group Finder only from a click and never in combat", function()
         local client = login()
         slash(client)
         local search = button(client, "Search")
-        local category = dropdowns(client)[4]
+        local category = dropdowns(client).category
 
         assert.are.equal("Dungeons", category.text)
         search:Click()
@@ -305,42 +400,6 @@ describe("Browser window", function()
         client.options.inCombat, client.options.inInstance = false, true
         search:fire("OnEnter")
         assert.are.equal("Searching is off inside instances.", client.ui.tooltip[1])
-    end)
-
-    it("sorts by a column when its header is clicked", function()
-        local client = login()
-        slash(client)
-        say(client, "LFM BRD need heals", "Bee Lead")
-        client.world.advance(2)
-        say(client, "LFM scholo need heals", "Ant Lead")
-        client.world.advance(1)
-        assert.are.equal("Ant Lead", rows(client)[1].cells.name.text)
-
-        local nameHeader
-        for _, widget in ipairs(client.ui.created) do
-            if widget.label and widget.label.text == "Name" then
-                nameHeader = widget
-            end
-        end
-        nameHeader:Click()
-        nameHeader:Click()
-
-        assert.are.equal("Name v", nameHeader.label.text)
-        assert.are.equal("Bee Lead", rows(client)[1].cells.name.text)
-    end)
-end)
-
-describe("Browser window layout", function()
-    it("gives the activity column what the fixed columns leave", function()
-        local Window = newClient().ns.BrowserWindow
-
-        local columns = Window.layout(700)
-
-        assert.are.same({ x = 0, width = 24 }, columns.level)
-        assert.are.same({ x = 30, width = 112 }, columns.name)
-        assert.are.same({ x = 148, width = 278 }, columns.activity)
-        assert.are.equal(700, columns.age.x + columns.age.width)
-        assert.are.equal(80, Window.layout(100).activity.width)
     end)
 end)
 
@@ -363,11 +422,13 @@ describe("Browser window skins", function()
         local client = login({ globals = { ElvUI = { engine } } })
 
         slash(client)
+        say(client, "LFM BRD need heals", "Lead Er")
+        client.world.advance(1)
 
         assert.are.equal(1, calls.HandlePortraitFrame)
         assert.are.equal(1, calls.HandleEditBox)
-        assert.are.equal(4, calls.HandleDropDownBox)
-        assert.are.equal(7, calls.HandleButton)
+        assert.are.equal(5, calls.HandleDropDownBox)
+        assert.are.equal(4, calls.HandleButton)
         assert.are.same({ suite = "ElvUI" }, client.api().UI.skin())
     end)
 

@@ -202,29 +202,42 @@ function Widget:SetOnResizeStoppedCallback(callback)
     self.resizeStopped = callback
 end
 
--- WowScrollBoxList: rows are made for every element, as if all were visible.
+-- WowScrollBoxList: a frame is made (or reused, per frame type) for every element, as if all were
+-- visible, in element order.
 function Widget:SetDataProvider(provider)
     self.provider = provider
-    self.rowFrames = self.rowFrames or {}
-    for index, element in ipairs(provider.items) do
-        local row = self.rowFrames[index]
-        if not row then
-            row = newWidget(self.ui, "Button", nil, self)
-            self.rowFrames[index] = row
+    self.pools = self.pools or {}
+    for _, pool in pairs(self.pools) do
+        for _, frame in ipairs(pool) do
+            frame.shown, frame.inUse = false, false
         end
-        row.shown = true
-        self.view.initializer(row, element)
     end
-    for index = #provider.items + 1, #self.rowFrames do
-        self.rowFrames[index].shown = false
+    self.rowFrames = {}
+    for _, element in ipairs(provider.items) do
+        self.view.factory(function(frameType, initializer)
+            local pool = self.pools[frameType] or {}
+            self.pools[frameType] = pool
+            local frame
+            for _, candidate in ipairs(pool) do
+                if not candidate.inUse and not frame then
+                    frame = candidate
+                end
+            end
+            if not frame then
+                frame = newWidget(self.ui, frameType, nil, self)
+                pool[#pool + 1] = frame
+            end
+            frame.shown, frame.inUse = true, true
+            assert(self.view.extent(#self.rowFrames + 1, element) > 0)
+            initializer(frame, element)
+            self.rowFrames[#self.rowFrames + 1] = frame
+        end, element)
     end
 end
 
 function Widget:ForEachFrame(callback)
-    for _, row in ipairs(self.rowFrames or {}) do
-        if row.shown then
-            callback(row)
-        end
+    for _, frame in ipairs(self.rowFrames or {}) do
+        callback(frame)
     end
 end
 
@@ -239,9 +252,6 @@ local TEMPLATE_PARTS = {
     end,
     UICheckButtonTemplate = function(_, widget)
         widget.Text = widget:CreateFontString()
-    end,
-    UIPanelScrollFrameTemplate = function(ui, widget)
-        widget.ScrollBar = newWidget(ui, "Slider", nil, widget, "UIPanelScrollBarTemplate")
     end,
 }
 
@@ -337,6 +347,13 @@ function FakeUI.install(globals, plain)
         AddLine = function(_, text)
             ui.tooltip[#ui.tooltip + 1] = text
         end,
+        AddDoubleLine = function(_, left, right)
+            ui.tooltip[#ui.tooltip + 1] = left .. " | " .. right
+        end,
+        ClearAllPoints = function() end,
+        SetPoint = function(_, ...)
+            ui.tooltip.point = { ... }
+        end,
         Show = function() end,
         Hide = function()
             ui.tooltip = {}
@@ -344,17 +361,20 @@ function FakeUI.install(globals, plain)
     }
     globals.CreateScrollBoxListLinearView = function()
         local view = {}
-        function view.SetElementExtent(self, extent)
-            self.extent = extent
+        function view.SetElementExtentCalculator(self, calculator)
+            self.extent = calculator
         end
-        function view.SetElementInitializer(self, frameType, initializer)
-            self.frameType, self.initializer = frameType, initializer
+        function view.SetElementFactory(self, factory)
+            self.factory = factory
         end
         return view
     end
     globals.ScrollUtil = {
         InitScrollBoxListWithScrollBar = function(box, bar, view)
             box.view, box.bar = view, bar
+        end,
+        InitScrollFrameWithScrollBar = function(scrollFrame, bar)
+            scrollFrame.bar = bar
         end,
     }
     globals.CreateDataProvider = function(items)
