@@ -13,10 +13,12 @@ ns.OpenGroupListings = Listings
 local Methods = {}
 Methods.__index = Methods
 
--- deps: now() wall-clock seconds
+-- deps: now() wall-clock seconds; onChange(listing) and onRemove(leader), both optional
 function Listings.new(deps)
     return setmetatable({
         deps = deps,
+        onChange = deps.onChange or function() end,
+        onRemove = deps.onRemove or function() end,
         items = {},
         directAt = {},
         verifyAt = {},
@@ -53,6 +55,7 @@ function Methods:evictOldest()
         end
     end
     self.items[oldest] = nil
+    self.onRemove(oldest)
 end
 
 -- A decoded L1 listing whose leader is already resolved (the sender when hops is 0).
@@ -64,6 +67,7 @@ function Methods:observe(listing, via)
     if listing.hops == 0 and held and held.unconfirmed and listing.seq >= held.seq then
         held.unconfirmed = nil
         self.directAt[leader], self.verifyAt[leader] = now, nil
+        self.onChange(held)
     end
     if not (isNewer(held, listing) or isRefresh(held, listing, now)) then
         self.stats.stale = self.stats.stale + 1
@@ -82,6 +86,7 @@ function Methods:observe(listing, via)
         end
     end
     self.items[leader] = listing
+    self.onChange(listing)
     self.stats.stored = self.stats.stored + 1
     if not held and self:count() > Listings.MAX then
         self:evictOldest()
@@ -96,6 +101,7 @@ function Methods:remove(leader, seq, sender)
         return nil
     end
     self.items[held.leader] = nil
+    self.onRemove(held.leader)
     self.stats.delisted = self.stats.delisted + 1
     return held
 end
@@ -147,6 +153,7 @@ function Methods:expire()
         if now - item.got > Listings.MAX_AGE then
             self.items[leader] = nil
             self.stats.expired = self.stats.expired + 1
+            self.onRemove(leader)
         end
     end
     for leader, asked in pairs(self.verifyAt) do
@@ -154,6 +161,7 @@ function Methods:expire()
         if item and item.unconfirmed and now - asked > Listings.CONFIRM_WAIT then
             self.items[leader] = nil
             self.stats.unconfirmedDropped = self.stats.unconfirmedDropped + 1
+            self.onRemove(leader)
         end
         if now - asked > Listings.VERIFY_FORGET then
             self.verifyAt[leader] = nil

@@ -272,6 +272,89 @@ local function openGroupNode(argument)
     end
 end
 
+local DISCOVERY_SHOWN = 10
+local ROLE_ORDER = { "tank", "healer", "damage" }
+
+local function rolesText(roles)
+    local named = {}
+    for _, role in ipairs(ROLE_ORDER) do
+        if roles[role] then
+            named[#named + 1] = role
+        end
+    end
+    return #named > 0 and table.concat(named, ", ") or "not stated"
+end
+
+local function activitiesText(listing)
+    local names = {}
+    for _, info in ipairs(listing.activityInfo) do
+        names[#names + 1] = info.name
+    end
+    return #names > 0 and table.concat(names, ", ") or "no activity"
+end
+
+local function messageText(field)
+    if field.status == "text" then
+        return '"' .. field.text .. '"'
+    end
+    return field.status == "empty" and "empty" or "not provided"
+end
+
+local function describeDiscovered(listing)
+    local wants = listing.kind == "player" and "plays" or "needs"
+    return string.format(
+        "  %s: %s, %s, %s %s; title %s; note %s; %ds old, %s",
+        listing.owner.name,
+        listing.kind,
+        activitiesText(listing),
+        wants,
+        rolesText(listing.roles),
+        messageText(listing.title),
+        messageText(listing.note),
+        listing.freshness.age,
+        listing.trust.confirmed and listing.source or (listing.source .. ", unconfirmed")
+    )
+end
+
+-- The shape of each listing for the log: no owner, relay or text.
+local function discoveredShape(listing)
+    local ids = {}
+    for index, info in ipairs(listing.activityInfo) do
+        ids[index] = info.id
+    end
+    return {
+        source = listing.source,
+        kind = listing.kind,
+        activities = ids,
+        size = listing.size,
+        roles = listing.roles,
+        titleStatus = listing.title.status,
+        titleLength = textLength(listing.title.text),
+        noteStatus = listing.note.status,
+        noteLength = textLength(listing.note.text),
+        age = listing.freshness.age,
+        confirmed = listing.trust.confirmed,
+        hops = listing.trust.hops,
+    }
+end
+
+local function discovered(argument)
+    local listings = PartyForge.Discovery.list()
+    if argument:lower() == "log" then
+        local shapes = {}
+        for index, listing in ipairs(listings) do
+            shapes[index] = discoveredShape(listing)
+        end
+        record("discovery", { revision = PartyForge.Discovery.revision(), listings = shapes })
+        report(string.format("%d listings recorded", #listings))
+        return
+    end
+    report(string.format("%d listings", #listings))
+    for index = 1, math.min(DISCOVERY_SHOWN, #listings) do
+        report(describeDiscovered(listings[index]))
+    end
+end
+
 local commands = {
     catalog = function()
         local data = ns.CatalogCapture.capture(reader)
@@ -304,6 +387,7 @@ local commands = {
     end,
     party = openPartyPanel,
     og = openGroupNode,
+    listings = discovered,
     opengroup = function(argument)
         argument = argument:lower()
         if argument == "on" then
@@ -386,6 +470,9 @@ SlashCmdList.PARTYFORGEDIAG = function(input)
     if handler then
         handler(argument)
     else
-        report("commands: catalog, inventory, native on|off|snapshot, ping, party, og, opengroup on|off, status, clear")
+        report(
+            "commands: catalog, inventory, listings, native on|off|snapshot, ping, party, og, "
+                .. "opengroup on|off, status, clear"
+        )
     end
 end

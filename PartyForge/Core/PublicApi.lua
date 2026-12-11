@@ -22,6 +22,21 @@ PartyForge = {
             return ns.Boot.catalog():matchable(id)
         end,
     },
+    -- Listings from every source, normalized; tables returned are copies. Empty/0 before login.
+    Discovery = {
+        list = function(filter)
+            local store = ns.Boot.discovery()
+            return store and store:list(filter) or {}
+        end,
+        get = function(key)
+            local store = ns.Boot.discovery()
+            return store and store:get(key)
+        end,
+        revision = function()
+            local store = ns.Boot.discovery()
+            return store and store:revision() or 0
+        end,
+    },
     OpenGroup = {
         -- Snapshot copy of the OpenGroup node; nil before login.
         status = ns.Boot.status,

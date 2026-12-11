@@ -145,3 +145,58 @@ describe("OpenGroupListings", function()
         assert.are.equal(1, #world.store:snapshot(1))
     end)
 end)
+
+describe("OpenGroupListings change reports", function()
+    it("reports stores, confirmations and every way a listing goes away", function()
+        local events = {}
+        local world = { now = START }
+        local store = Listings.new({
+            now = function()
+                return world.now
+            end,
+            onChange = function(item)
+                events[#events + 1] = "change " .. item.leader .. (item.unconfirmed and " unconfirmed" or "")
+            end,
+            onRemove = function(leader)
+                events[#events + 1] = "remove " .. leader
+            end,
+        })
+
+        store:observe(listing({ leader = "Relayed", hops = 1 }), "Relay")
+        store:observe(listing({ leader = "Relayed" }), "Relayed")
+        store:observe(listing({ leader = "Gone", hops = 1 }), "Relay")
+        store:observe(listing({ leader = "Delisted" }), "Delisted")
+        store:remove("Delisted", 1, "Delisted")
+        world.now = START + 61
+        store:expire()
+        world.now = START + 301
+        store:expire()
+
+        assert.are.same({
+            "change Relayed unconfirmed",
+            "change Relayed",
+            "change Gone unconfirmed",
+            "change Delisted",
+            "remove Delisted",
+            "remove Gone",
+            "remove Relayed",
+        }, events)
+    end)
+
+    it("reports the listing it drops to make room", function()
+        local removed = {}
+        local store = Listings.new({
+            now = function()
+                return START
+            end,
+            onRemove = function(leader)
+                removed[#removed + 1] = leader
+            end,
+        })
+        for index = 1, Listings.MAX + 1 do
+            store:observe(listing({ leader = "Lead " .. index, age = Listings.MAX + 1 - index }), "x")
+        end
+
+        assert.are.same({ "Lead 1" }, removed)
+    end)
+end)

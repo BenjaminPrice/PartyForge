@@ -330,4 +330,52 @@ describe("PartyForge boot", function()
         assert.are.equal(3, #ji.api().Catalog.list())
         assert.are.equal("raid", ji.api().Catalog.get(838).kind)
     end)
+
+    it("shows OpenGroup listings in the discovery store with catalog names until they are delisted", function()
+        local world = GameWorld.new()
+        local ji = world.client(horde("Ji", "Unit", { lfgList = FakeCatalog.lfgList() }))
+        world.loginAll()
+        local revision = ji.api().Discovery.revision()
+
+        ji.fire(
+            "CHAT_MSG_ADDON",
+            "OpenGroup",
+            Upstream.listing({
+                leader = "Og Lead",
+                seq = 2,
+                shard = 12,
+                level = 55,
+                size = 4,
+                age = 0,
+                hops = 0,
+                class = "WARRIOR",
+                need = 2,
+                cat = 2,
+                acts = { 811 },
+                title = "",
+                note = "last spot, healer",
+            }),
+            "WHISPER",
+            "Og Lead"
+        )
+
+        local listings = ji.api().Discovery.list({ role = "healer", level = 55 })
+        assert.are.equal(1, #listings)
+        assert.are.equal("Blackrock Depths", listings[1].activityInfo[1].name)
+        assert.are.equal("group", listings[1].kind)
+        assert.are.equal("last spot, healer", listings[1].note.text)
+        assert.is_true(ji.api().Discovery.revision() > revision)
+        assert.are.equal("Og Lead", ji.api().Discovery.get("opengroup:Og Lead").owner.name)
+
+        ji.fire("CHAT_MSG_ADDON", "OpenGroup", Upstream.unlist("Og Lead", 2), "WHISPER", "Og Lead")
+        assert.are.same({}, ji.api().Discovery.list())
+    end)
+
+    it("has an empty discovery store before login", function()
+        local ji = GameWorld.new().client(horde("Ji", "Unit"))
+
+        assert.are.same({}, ji.api().Discovery.list())
+        assert.is_nil(ji.api().Discovery.get("opengroup:Anyone"))
+        assert.are.equal(0, ji.api().Discovery.revision())
+    end)
 end)

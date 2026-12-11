@@ -73,7 +73,7 @@ describe("PartyForge Diagnostics commands", function()
 
         assert.are.same({}, world.db().entries)
         assert.are.equal(
-            "PartyForge Diagnostics: commands: catalog, inventory, native on|off|snapshot, ping, party, og, "
+            "PartyForge Diagnostics: commands: catalog, inventory, listings, native on|off|snapshot, ping, party, og, "
                 .. "opengroup on|off, status, clear",
             world.printed[3]
         )
@@ -509,5 +509,102 @@ describe("OpenGroup network readout", function()
 
         assert.are.same({ "Og User" }, pinged)
         assert.are.equal("PartyForge Diagnostics: usage: /pfdiag og [log|ping <Name>]", world.lastPrinted())
+    end)
+end)
+
+local function containsText(value, text)
+    if type(value) == "string" then
+        return value:find(text, 1, true) ~= nil
+    end
+    if type(value) == "table" then
+        for key, item in pairs(value) do
+            if containsText(key, text) or containsText(item, text) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+describe("Discovery readout", function()
+    local function listings()
+        return {
+            {
+                key = "opengroup:Og Lead",
+                source = "opengroup",
+                owner = { name = "Og Lead" },
+                kind = "group",
+                activityInfo = { { id = 811, name = "Blackrock Depths" } },
+                size = 4,
+                roles = { tank = false, healer = true, damage = false },
+                title = { status = "empty" },
+                note = { status = "text", text = "last spot" },
+                freshness = { age = 12 },
+                trust = { confirmed = true, hops = 0 },
+            },
+            {
+                key = "opengroup:Solo Guy",
+                source = "opengroup",
+                owner = { name = "Solo Guy" },
+                kind = "player",
+                activityInfo = {},
+                size = 1,
+                roles = {},
+                title = { status = "text", text = "Anything" },
+                note = { status = "notProvided" },
+                freshness = { age = 40 },
+                trust = { confirmed = false, hops = 1, via = "Relay Er" },
+            },
+        }
+    end
+
+    local function withDiscovery(world)
+        world.globals.PartyForge.Discovery = {
+            list = listings,
+            revision = function()
+                return 7
+            end,
+        }
+    end
+
+    it("prints each listing with its roles, title and note", function()
+        local world = harness.new()
+        withDiscovery(world)
+
+        world.slash("listings")
+
+        assert.are.same({
+            "PartyForge Diagnostics: 2 listings",
+            'PartyForge Diagnostics:   Og Lead: group, Blackrock Depths, needs healer; title empty; note "last spot"; '
+                .. "12s old, opengroup",
+            'PartyForge Diagnostics:   Solo Guy: player, no activity, plays not stated; title "Anything"; '
+                .. "note not provided; 40s old, opengroup, unconfirmed",
+        }, world.printed)
+    end)
+
+    it("logs listing shapes without names or text", function()
+        local world = harness.new()
+        withDiscovery(world)
+
+        world.slash("listings log")
+
+        local entry = world.entries("discovery")[1].data
+        assert.are.equal(7, entry.revision)
+        assert.are.same({
+            source = "opengroup",
+            kind = "group",
+            activities = { 811 },
+            size = 4,
+            roles = { tank = false, healer = true, damage = false },
+            titleStatus = "empty",
+            noteStatus = "text",
+            noteLength = 9,
+            age = 12,
+            confirmed = true,
+            hops = 0,
+        }, entry.listings[1])
+        assert.is_false(containsText(world.db(), "Og Lead"))
+        assert.is_false(containsText(world.db(), "Relay Er"))
+        assert.is_false(containsText(world.db(), "last spot"))
     end)
 end)
