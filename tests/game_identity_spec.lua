@@ -195,3 +195,92 @@ describe("Social", function()
         assert.is_false(Social.isIgnored(readerFor({}), "Pest"))
     end)
 end)
+
+describe("Nearby players", function()
+    local function unitEnv(overrides)
+        local units = {
+            player = { first = "Me", surname = "Self", faction = "Horde", isPlayer = true },
+            mouseover = { first = "Ji", surname = "Unit", faction = "Horde", isPlayer = true },
+        }
+        local env = {
+            UnitName = function(unit)
+                return units[unit] and units[unit].first, units[unit] and units[unit].surname
+            end,
+            UnitFactionGroup = function(unit)
+                return units[unit] and units[unit].faction
+            end,
+            UnitIsPlayer = function(unit)
+                return units[unit] ~= nil and units[unit].isPlayer
+            end,
+            UnitIsUnit = function(a, b)
+                return a == b
+            end,
+            IsInInstance = function()
+                return false
+            end,
+        }
+        for key, value in pairs(overrides or {}) do
+            if units[key] then
+                for field, item in pairs(value) do
+                    units[key][field] = item
+                end
+            else
+                env[key] = value
+            end
+        end
+        return env
+    end
+
+    it("names a real player of our faction outside instances", function()
+        assert.are.equal("Ji Unit", Player.nearbyName(readerFor(unitEnv()), "mouseover"))
+    end)
+
+    it("skips ourselves, creatures, the other faction and instances", function()
+        assert.is_nil(Player.nearbyName(readerFor(unitEnv()), "player"))
+        assert.is_nil(Player.nearbyName(readerFor(unitEnv({ mouseover = { isPlayer = false } })), "mouseover"))
+        assert.is_nil(Player.nearbyName(readerFor(unitEnv({ mouseover = { faction = "Alliance" } })), "mouseover"))
+        local inside = unitEnv({
+            IsInInstance = function()
+                return true, "party"
+            end,
+        })
+        assert.is_nil(Player.nearbyName(readerFor(inside), "mouseover"))
+        assert.is_nil(Player.nearbyName(readerFor(unitEnv()), "nameplate9"))
+    end)
+
+    it("skips names it cannot read", function()
+        local hidden = secret.new()
+        local env = unitEnv({ mouseover = { first = hidden } })
+
+        assert.is_nil(Player.nearbyName(readerFor(env, { [hidden] = true }), "mouseover"))
+    end)
+end)
+
+describe("Who results", function()
+    it("lists readable names from the current /who results, at most fifty", function()
+        local hidden = secret.new()
+        local reader = readerFor({
+            C_FriendList = {
+                GetNumWhoResults = function()
+                    return 60, 60
+                end,
+                GetWhoInfo = function(index)
+                    if index == 2 then
+                        return { fullName = hidden }
+                    end
+                    if index == 3 then
+                        return { fullName = "" }
+                    end
+                    return { fullName = "Who " .. index }
+                end,
+            },
+        }, { [hidden] = true })
+
+        local names = Social.whoNames(reader)
+
+        assert.are.equal(48, #names)
+        assert.are.equal("Who 1", names[1])
+        assert.are.equal("Who 4", names[2])
+        assert.are.same({}, Social.whoNames(readerFor({})))
+    end)
+end)

@@ -13,6 +13,7 @@ Game\Capabilities.lua
 Game\Player.lua
 Game\Shard.lua
 Game\Social.lua
+Game\GroupChat.lua
 Network\SendQueue.lua
 Network\InboundBudget.lua
 Interop\OpenGroupCodec.lua

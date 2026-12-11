@@ -159,6 +159,20 @@ local function describeListing(listing)
     )
 end
 
+local PROBE_REASONS = { "introduced", "friend", "whisper", "nearby", "chat", "who" }
+
+local function describeProbes(status)
+    local parts = {}
+    for _, reason in ipairs(PROBE_REASONS) do
+        parts[#parts + 1] = string.format("%d %s", status.received.probes[reason] or 0, reason)
+    end
+    return string.format(
+        "  hellos to possible users: %s; %d nearby waiting",
+        table.concat(parts, ", "),
+        status.nearbyQueued
+    )
+end
+
 local function reportNode(status, listings)
     report(
         string.format(
@@ -183,6 +197,7 @@ local function reportNode(status, listings)
             status.failures.count
         )
     )
+    report(describeProbes(status))
     local counts = status.listingStats
     report(
         string.format(

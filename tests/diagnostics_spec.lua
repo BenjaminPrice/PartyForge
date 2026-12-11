@@ -393,7 +393,8 @@ describe("OpenGroup network readout", function()
                 { name = "Gone User", shard = 3, level = 60, seen = 1, live = false },
             },
             sent = { sent = 4, refused = 1, throttled = 0, overflow = 0 },
-            received = { received = 6, malformed = 1, overBudget = 0, relayed = 3 },
+            received = { received = 6, malformed = 1, overBudget = 0, relayed = 3, probes = { nearby = 2, chat = 1 } },
+            nearbyQueued = 4,
             failures = { count = 0 },
             pings = { { name = "Partner", shard = 12, seconds = 0.42 } },
             listingCount = 2,
@@ -460,6 +461,8 @@ describe("OpenGroup network readout", function()
             "PartyForge Diagnostics: OpenGroup network: shard 47, 2 peers, 2 listings, 1 queued",
             "PartyForge Diagnostics:   sent 4, refused 1, throttled 0, dropped 0; "
                 .. "received 6, malformed 1, over budget 0, errors 0",
+            "PartyForge Diagnostics:   hellos to possible users: 0 introduced, 0 friend, 0 whisper, 2 nearby, "
+                .. "1 chat, 0 who; 4 nearby waiting",
             "PartyForge Diagnostics:   listings: 4 kept, 1 stale, 3 relayed, 1 delisted, 0 expired, "
                 .. "1 unconfirmed dropped",
             "PartyForge Diagnostics:   Og User: shard 12, level 58, 0.6.3-beta",

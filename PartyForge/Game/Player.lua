@@ -43,3 +43,20 @@ function Player.faction(reader)
     end
     return nil
 end
+
+local function isTrue(reader, name, ...)
+    local read = reader:call(nil, name, ...)
+    return readable(read) and read.value == true
+end
+
+-- The short name of another real player of our faction near us, outside instances; nil otherwise.
+function Player.nearbyName(reader, unit)
+    if not isTrue(reader, "UnitIsPlayer", unit) or isTrue(reader, "UnitIsUnit", unit, "player") then
+        return nil
+    end
+    local faction = reader:call(nil, "UnitFactionGroup", unit)
+    if not readable(faction) or faction.value ~= Player.faction(reader) or isTrue(reader, "IsInInstance") then
+        return nil
+    end
+    return Player.short(Player.unitName(reader, unit))
+end

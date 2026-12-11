@@ -8,6 +8,7 @@ PartyForge takes part in the [OpenGroup](https://github.com/openmap-world/opengr
 
 - a hello to known OpenGroup users, the guild and the party or raid at login, and to the party when it changes;
 - a hello to online friends, players you whisper with and players other OpenGroup users introduce, each at most once per 30 minutes;
+- a hello to players of your faction you mouse over or whose nameplates appear (outside instances, never in combat, one every 2 seconds, each once per session), to authors of group posts in LookingForGroup, Trade, General and World chat, and to up to 15 names from a /who you run (PartyForge never runs /who itself). Only the author's name and whether the line looks like a group post are used; chat text is not kept;
 - answers to hellos and pings, and introductions of up to 20 known users;
 - group listings from OpenGroup users, passed on as OpenGroup does: each new or refreshed listing goes to up to 3 known users (other shards first) for at most two hops, and up to 5 fresh listings go to anyone who says hello.
 

@@ -88,6 +88,9 @@ local function newNode(options)
             return n
         end,
         listings = world.listings,
+        inCombat = function()
+            return world.inCombat == true
+        end,
         passive = options.passive,
     })
 
@@ -726,5 +729,93 @@ describe("OpenGroupNode listings", function()
 
         assert.are.equal(1, status.listingCount)
         assert.are.equal(1, status.listingStats.stored)
+    end)
+end)
+
+describe("OpenGroupNode nearby players", function()
+    it("says hello to one queued nearby player per tick, in the slow lane", function()
+        local world = newNode()
+
+        assert.is_true(world.node:noteNearby("Ji Unit"))
+        assert.is_true(world.node:noteNearby("Bo Dax"))
+        assert.is_false(world.node:noteNearby("Ji Unit"))
+        assert.are.equal(2, world.node:status().nearbyQueued)
+
+        assert.is_true(world.node:nearbyTick())
+        assert.are.same({ { to = "Ji Unit", message = HELLO_OURS } }, world.flush())
+        assert.is_true(world.node:nearbyTick())
+        assert.is_false(world.node:nearbyTick())
+        assert.are.equal(2, world.node.stats.probes.nearby)
+    end)
+
+    it("asks each nearby player once per session, even after thirty minutes", function()
+        local world = newNode()
+        world.node:noteNearby("Ji Unit")
+        world.node:nearbyTick()
+
+        world.now = START + 3600
+        assert.is_false(world.node:noteNearby("Ji Unit"))
+    end)
+
+    it("keeps the thirty newest and skips known peers, ourselves and passive mode", function()
+        local world = newNode()
+        world.peers:add("Known", 5, 60)
+        for index = 1, 31 do
+            world.node:noteNearby("Player " .. index)
+        end
+
+        assert.is_false(world.node:noteNearby("Known"))
+        assert.is_false(world.node:noteNearby("Me Self"))
+        assert.are.equal(30, world.node:status().nearbyQueued)
+        world.node:nearbyTick()
+        assert.are.equal("Player 2", world.flush()[1].to)
+        assert.is_false(newNode({ passive = true }).node:noteNearby("Ji Unit"))
+    end)
+
+    it("waits out combat", function()
+        local world = newNode()
+        world.node:noteNearby("Ji Unit")
+        world.inCombat = true
+
+        assert.is_false(world.node:nearbyTick())
+        world.inCombat = false
+        assert.is_true(world.node:nearbyTick())
+    end)
+
+    it("moves on when a queued player became a peer meanwhile", function()
+        local world = newNode()
+        world.node:noteNearby("Ji Unit")
+        world.node:noteNearby("Bo Dax")
+        world.peers:add("Ji Unit", 5, 60)
+
+        assert.is_true(world.node:nearbyTick())
+        assert.are.equal("Bo Dax", world.flush()[1].to)
+    end)
+end)
+
+describe("OpenGroupNode chat authors and /who", function()
+    it("says hello to the author of a group post", function()
+        local world = newNode()
+
+        assert.is_true(world.node:noteChatAuthor("Ji Unit-Forever"))
+        assert.is_false(world.node:noteChatAuthor("Ji Unit-Forever"))
+
+        assert.are.same({ { to = "Ji Unit-Forever", message = HELLO_OURS } }, world.flush())
+        assert.are.equal(1, world.node.stats.probes.chat)
+    end)
+
+    it("says hello to at most fifteen new names from /who results", function()
+        local world = newNode()
+        world.peers:add("Who 1", 5, 60)
+        local names = {}
+        for index = 1, 20 do
+            names[#names + 1] = "Who " .. index
+        end
+
+        assert.are.equal(15, world.node:noteWhoResults(names))
+        local wire = world.flush()
+        assert.are.equal(15, #wire)
+        assert.are.equal("Who 2", wire[1].to)
+        assert.are.equal("Who 16", wire[15].to)
     end)
 end)

@@ -14,6 +14,8 @@ local Node = {
     MAX_PING_RESULTS = 10,
     RELAY_TARGETS = 3,
     KNOWN_LISTINGS_ON_HELLO = 5,
+    NEARBY_QUEUE = 30,
+    WHO_PROBES = 15,
 }
 ns.OpenGroupNode = Node
 
@@ -31,7 +33,7 @@ Methods.__index = Methods
 --   queue (SendQueue); budget (InboundBudget); peers (OpenGroupPeers); listings (OpenGroupListings)
 --   broadcast(message, distribution); shard(); level(); clientVersion
 --   isMe(name); short(name); isIgnored(name); inGuild(); groupDistribution() -> "PARTY"|"RAID"|nil
---   newToken(); random(n) -> 1..n; passive (true when OpenGroup itself is loaded: listen only)
+--   inCombat(); newToken(); random(n) -> 1..n; passive (true when OpenGroup itself is loaded: listen only)
 function Node.new(deps)
     return setmetatable({
         deps = deps,
@@ -43,6 +45,8 @@ function Node.new(deps)
         lastShard = nil,
         shardToldAt = nil,
         groupHelloAt = nil,
+        nearbyQueue = {},
+        nearbyAsked = {},
         stats = { received = 0, malformed = 0, overBudget = 0, ignored = 0, relayed = 0, kinds = {}, probes = {} },
     }, Methods)
 end
@@ -307,6 +311,62 @@ function Methods:noteWhisperPartner(name)
     return self:probe(name, "whisper")
 end
 
+-- The author of a group post in a public channel.
+function Methods:noteChatAuthor(name)
+    return self:probe(name, "chat")
+end
+
+-- Names from the player's own /who results.
+function Methods:noteWhoResults(names)
+    local probed = 0
+    for _, name in ipairs(names) do
+        if probed >= Node.WHO_PROBES then
+            break
+        end
+        if self:probe(name, "who") then
+            probed = probed + 1
+        end
+    end
+    return probed
+end
+
+-- A player seen nearby (mouseover or nameplate): queued, asked at most once per session.
+function Methods:noteNearby(name)
+    if self.deps.passive or type(name) ~= "string" or name == "" then
+        return false
+    end
+    if self.deps.peers:get(name) or self.nearbyAsked[name] or self.deps.isMe(name) then
+        return false
+    end
+    for _, queued in ipairs(self.nearbyQueue) do
+        if queued == name then
+            return false
+        end
+    end
+    self.nearbyQueue[#self.nearbyQueue + 1] = name
+    if #self.nearbyQueue > Node.NEARBY_QUEUE then
+        table.remove(self.nearbyQueue, 1)
+    end
+    return true
+end
+
+-- Says hello to the next queued nearby player; call every couple of seconds.
+function Methods:nearbyTick()
+    if self.deps.inCombat() then
+        return false
+    end
+    while #self.nearbyQueue > 0 do
+        local name = table.remove(self.nearbyQueue, 1)
+        if not self.deps.peers:get(name) and not self.nearbyAsked[name] then
+            self.nearbyAsked[name] = true
+            if self:probe(name, "nearby") then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- Call when the shard may have changed; tells recent peers our new shard.
 function Methods:refreshShard()
     local shard = self.deps.shard()
@@ -408,6 +468,7 @@ function Methods:status(maxPeers)
         lastRefusal = queue.lastRefusal,
         received = copy(self.stats),
         pings = copy(self.pingResults),
+        nearbyQueued = #self.nearbyQueue,
         listingCount = self.deps.listings:count(),
         listingStats = copy(self.deps.listings.stats),
     }

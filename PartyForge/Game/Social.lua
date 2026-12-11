@@ -3,6 +3,7 @@ local _, ns = ...
 local Social = {
     MAX_FRIENDS = 50,
     MAX_BATTLE_NET_FRIENDS = 100,
+    MAX_WHO_RESULTS = 50,
 }
 ns.Social = Social
 
@@ -69,4 +70,16 @@ end
 function Social.isIgnored(reader, name)
     local read = reader:call("C_FriendList", "IsIgnored", name)
     return read.status == ns.Access.AVAILABLE and read.value == true
+end
+
+-- Names in the current /who results (whoever ran the search), at most MAX_WHO_RESULTS.
+function Social.whoNames(reader)
+    local names = {}
+    for index = 1, count(reader, "C_FriendList", "GetNumWhoResults", Social.MAX_WHO_RESULTS) do
+        local name = value(reader, reader:call("C_FriendList", "GetWhoInfo", index).value, "fullName")
+        if type(name) == "string" and name ~= "" then
+            names[#names + 1] = name
+        end
+    end
+    return names
 end
