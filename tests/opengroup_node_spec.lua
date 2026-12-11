@@ -92,6 +92,7 @@ local function newNode(options)
             return world.inCombat == true
         end,
         passive = options.passive,
+        digests = options.digests,
     })
 
     -- Drains the queue and returns what went out as { to, message } pairs.
@@ -817,5 +818,50 @@ describe("OpenGroupNode chat authors and /who", function()
         assert.are.equal(15, #wire)
         assert.are.equal("Who 2", wire[1].to)
         assert.are.equal("Who 16", wire[15].to)
+    end)
+end)
+
+describe("OpenGroupNode digests from other shards", function()
+    local function recordingDigests()
+        local got = {}
+        return got,
+            {
+                onFinderDigest = function(_, reporter, data)
+                    got[#got + 1] = { kind = "finder", reporter = reporter, shard = data.shard, items = #data.items }
+                end,
+                onChatDigest = function(_, reporter, data)
+                    got[#got + 1] = { kind = "chat", reporter = reporter, shard = data.shard, items = #data.items }
+                end,
+            }
+    end
+    local finder = { { leader = "Far Lead", act = 811, size = 3, need = 2, age = 0 } }
+    local chat = { { leader = "Far Poster", age = 0, act = 811, need = 2, size = 3, text = "LFM BRD" } }
+
+    it("passes on digests from known OpenGroup users on other shards", function()
+        local got, digests = recordingDigests()
+        local world = newNode({ digests = digests })
+        world.peers:add("Re Porter", 12, 60)
+
+        world.receive(Upstream.finderDigest(12, 1, finder)[1], "Re Porter")
+        world.receive(Upstream.chatDigest(12, 1, chat)[1], "Re Porter")
+
+        assert.are.same({
+            { kind = "finder", reporter = "Re Porter", shard = 12, items = 1 },
+            { kind = "chat", reporter = "Re Porter", shard = 12, items = 1 },
+        }, got)
+        assert.are.same({}, world.flush())
+    end)
+
+    it("ignores digests from strangers, about the player's own shard or without a shard", function()
+        local got, digests = recordingDigests()
+        local world = newNode({ digests = digests })
+        world.peers:add("Same Shard", 47, 60)
+
+        world.receive(Upstream.finderDigest(12, 1, finder)[1], "Stran Ger")
+        world.receive(Upstream.chatDigest(47, 1, chat)[1], "Same Shard")
+        world.receive(Upstream.chatDigest(0, 1, chat)[1], "Same Shard")
+
+        assert.are.same({}, got)
+        assert.are.same({ F1 = 1, C1 = 2 }, world.node.stats.kinds)
     end)
 end)

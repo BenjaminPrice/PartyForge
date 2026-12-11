@@ -34,6 +34,7 @@ Methods.__index = Methods
 --   broadcast(message, distribution); shard(); level(); clientVersion
 --   isMe(name); short(name); isIgnored(name); inGuild(); groupDistribution() -> "PARTY"|"RAID"|nil
 --   inCombat(); newToken(); random(n) -> 1..n; passive (true when OpenGroup itself is loaded: listen only)
+--   digests (optional): onFinderDigest(reporter, data), onChatDigest(reporter, data)
 function Node.new(deps)
     return setmetatable({
         deps = deps,
@@ -232,6 +233,27 @@ function handlers:L1(listing, sender)
     end
     if stored and stored.hops < Listings.MAX_HOPS then
         self:relay(Codec.encode.listing(self.deps.listings:forwardCopy(stored)), stored, sender)
+    end
+end
+
+-- Digests come from reporters on other shards; the player's own shard is seen first-hand.
+local function fromOtherShard(self, data, sender)
+    if not self.deps.digests or not self.deps.peers:get(sender) then
+        return false
+    end
+    self.deps.peers:touch(sender)
+    return data.shard > 0 and data.shard ~= self.deps.shard()
+end
+
+function handlers:F1(data, sender)
+    if fromOtherShard(self, data, sender) then
+        self.deps.digests:onFinderDigest(sender, data)
+    end
+end
+
+function handlers:C1(data, sender)
+    if fromOtherShard(self, data, sender) then
+        self.deps.digests:onChatDigest(sender, data)
     end
 end
 

@@ -22,6 +22,7 @@ local catalog = ns.Catalog.new({})
 local discovery
 local native
 local chat
+local relays
 local ownPost
 local shardSeenInChat
 local tokenCounter = 0
@@ -168,6 +169,7 @@ local function start()
             return Player.level(reader)
         end,
     })
+    relays = ns.RelaySource.new({ store = discovery, now = now, isMe = isMe, isIgnored = isIgnored })
     ownPost = function(author)
         return isMe(author) or isIgnored(author)
     end
@@ -205,6 +207,7 @@ local function start()
         random = math.random,
         listings = listings,
         passive = reader:call("C_AddOns", "IsAddOnLoaded", Boot.OPENGROUP_ADDON).value == true,
+        digests = relays,
     })
 
     registerPrefix()
@@ -216,6 +219,7 @@ local function start()
         guarded(node.tick, node)
         guarded(native.expire, native)
         guarded(chat.expire, chat)
+        guarded(relays.expire, relays)
     end)
     C_Timer.NewTicker(Boot.NEARBY_INTERVAL, function()
         guarded(node.nearbyTick, node)
@@ -397,6 +401,7 @@ function Boot.discoverySources()
         native = native:status(),
         opengroup = { count = discovery:countSource(ns.OpenGroupSource.SOURCE) },
         chat = chat:status(),
+        relay = relays:status(),
     }
 end
 

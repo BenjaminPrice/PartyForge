@@ -28,5 +28,6 @@ Discovery\Store.lua
 Discovery\OpenGroupSource.lua
 Discovery\NativeSource.lua
 Discovery\ChatSource.lua
+Discovery\RelaySource.lua
 Core\Boot.lua
 Core\PublicApi.lua

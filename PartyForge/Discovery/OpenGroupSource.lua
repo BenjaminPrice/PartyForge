@@ -29,7 +29,7 @@ end
 
 -- need bits: for a group the roles it still needs, for a player the roles they play.
 -- No bits set means the listing did not say.
-local function rolesFrom(bits)
+function OpenGroupSource.rolesFrom(bits)
     local roles = {}
     if not bits or bits == 0 then
         return roles
@@ -73,7 +73,7 @@ local function membersFrom(members)
     end
     local out = {}
     for index, member in ipairs(members) do
-        out[index] = { classFile = member.class, roles = rolesFrom(member.role) }
+        out[index] = { classFile = member.class, roles = OpenGroupSource.rolesFrom(member.role) }
     end
     return out
 end
@@ -102,7 +102,7 @@ function OpenGroupSource.normalize(listing)
         category = positive(listing.category),
         questID = positive(listing.quest),
         size = listing.size,
-        roles = rolesFrom(listing.need),
+        roles = OpenGroupSource.rolesFrom(listing.need),
         spots = spotsFrom(listing.spots),
         members = membersFrom(listing.members),
         title = text(listing.title),

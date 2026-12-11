@@ -570,6 +570,7 @@ describe("Discovery readout", function()
                     native = { searchedAt = 970, count = 3, paused = true, failures = 1 },
                     opengroup = { count = 2 },
                     chat = { count = 4 },
+                    relay = { finder = 5, chat = 1 },
                 }
             end,
         }
@@ -584,7 +585,7 @@ describe("Discovery readout", function()
         assert.are.same({
             "PartyForge Diagnostics: 2 listings",
             "PartyForge Diagnostics: native: 3 from a search 30s ago (paused: results unreadable here), "
-                .. "1 failed searches; opengroup: 2; chat: 4",
+                .. "1 failed searches; opengroup: 2; chat: 4; from other shards: 5 groups, 1 posts",
             'PartyForge Diagnostics:   Og Lead: group, Blackrock Depths, needs healer; title empty; note "last spot"; '
                 .. "12s old, opengroup",
             'PartyForge Diagnostics:   Solo Guy: player, no activity, plays not stated; title "Anything"; '
