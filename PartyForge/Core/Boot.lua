@@ -21,6 +21,8 @@ local listings
 local catalog = ns.Catalog.new({})
 local discovery
 local native
+local chat
+local ownPost
 local shardSeenInChat
 local tokenCounter = 0
 local failures = { count = 0 }
@@ -156,6 +158,19 @@ local function start()
             return ns.NativeResults.readOne(reader, id)
         end,
     })
+    chat = ns.ChatSource.new({
+        store = discovery,
+        now = now,
+        catalog = function()
+            return catalog
+        end,
+        level = function()
+            return Player.level(reader)
+        end,
+    })
+    ownPost = function(author)
+        return isMe(author) or isIgnored(author)
+    end
     local fromOpenGroup = ns.OpenGroupSource.callbacks(discovery)
     listings = ns.OpenGroupListings.new({
         now = now,
@@ -200,6 +215,7 @@ local function start()
     C_Timer.NewTicker(Boot.TICK_INTERVAL, function()
         guarded(node.tick, node)
         guarded(native.expire, native)
+        guarded(chat.expire, chat)
     end)
     C_Timer.NewTicker(Boot.NEARBY_INTERVAL, function()
         guarded(node.nearbyTick, node)
@@ -267,21 +283,42 @@ handlers.ZONE_CHANGED_NEW_AREA = refreshShardSoon
 handlers.PLAYER_ENTERING_WORLD = refreshShardSoon
 handlers.CHANNEL_UI_UPDATE = refreshShardSoon
 
-local function onGroupPost(text, author, channelName, channelBaseName)
+local function classOf(guid)
+    if reader:isSecret(guid) or type(guid) ~= "string" or guid == "" then
+        return nil
+    end
+    local read = reader:call(nil, "GetPlayerInfoByGUID", guid)
+    local classFile = read.status == ns.Access.AVAILABLE and read.values[2] or nil
+    if type(classFile) ~= "string" or classFile == "" or reader:isSecret(classFile) then
+        return nil
+    end
+    return classFile
+end
+
+local function onGroupPost(text, author, channelName, channelBaseName, guid)
     if not readable(text, author, channelName, channelBaseName) then
         return
     end
     local GroupChat = ns.GroupChat
     local watched = GroupChat.isWatchedChannel(channelBaseName) or GroupChat.isWatchedChannel(channelName)
-    if watched and GroupChat.looksLikeGroupPost(text) then
-        guarded(node.noteChatAuthor, node, author)
+    if not watched or not GroupChat.looksLikeGroupPost(text) then
+        return
+    end
+    guarded(node.noteChatAuthor, node, author)
+    if type(author) == "string" and author ~= "" and not ownPost(author) then
+        guarded(chat.observe, chat, {
+            text = text,
+            author = author,
+            channel = GroupChat.channelLabel(channelBaseName, channelName),
+            classFile = classOf(guid),
+        })
     end
 end
 
 function handlers.CHAT_MSG_CHANNEL(...)
     onChannelMessage("CHAT_MSG_CHANNEL", ...)
     local text, author = ...
-    onGroupPost(text, author, select(4, ...), select(9, ...))
+    onGroupPost(text, author, select(4, ...), select(9, ...), select(12, ...))
 end
 
 function handlers.CHAT_MSG_CHANNEL_NOTICE(...)
@@ -359,7 +396,13 @@ function Boot.discoverySources()
     return {
         native = native:status(),
         opengroup = { count = discovery:countSource(ns.OpenGroupSource.SOURCE) },
+        chat = chat:status(),
     }
+end
+
+-- What a public chat line would become as a listing, read with the current catalog and level.
+function Boot.parsePost(text)
+    return ns.ChatPost.parse(text, catalog, Player.level(reader))
 end
 
 function Boot.listings()

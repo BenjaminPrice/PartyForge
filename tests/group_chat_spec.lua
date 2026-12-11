@@ -54,4 +54,11 @@ describe("GroupChat group posts", function()
         end
         assert.is_false(GroupChat.looksLikeGroupPost(nil))
     end)
+
+    it("labels channels without their number or zone", function()
+        assert.are.equal("LookingForGroup", GroupChat.channelLabel("LookingForGroup 47", "2. LookingForGroup 47"))
+        assert.are.equal("Trade", GroupChat.channelLabel("", "2. Trade - City"))
+        assert.are.equal("World", GroupChat.channelLabel(nil, "5. World"))
+        assert.is_nil(GroupChat.channelLabel(nil, nil))
+    end)
 end)

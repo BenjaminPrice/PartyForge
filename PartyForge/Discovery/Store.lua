@@ -179,7 +179,11 @@ local function anyActivity(listing, wanted)
 end
 
 -- true when the level fits a known range, nil when no activity has a known range.
+-- A level range the listing states wins over its activities' suggested ranges.
 local function levelFits(listing, level)
+    if listing.levelMin and listing.levelMax then
+        return level >= listing.levelMin and level <= listing.levelMax
+    end
     local known = false
     for _, info in ipairs(listing.activityInfo) do
         if info.levelMin and info.levelMax then
@@ -208,7 +212,7 @@ end
 
 -- filter (all optional): kinds, activities (ids), sources: lists; role: "tank"|"healer"|"damage";
 -- level: number; confirmedOnly: boolean. Entries included only because a role or level range is
--- unknown carry uncertain.role / uncertain.level. Newest first.
+-- unknown or guessed carry uncertain.role / uncertain.level. Newest first.
 function Methods:list(filter)
     filter = filter or {}
     local kinds, activities, sources = toSet(filter.kinds), toSet(filter.activities), toSet(filter.sources)
@@ -223,7 +227,7 @@ function Methods:list(filter)
             local value = item.roles[filter.role]
             if value == false then
                 listing = nil
-            elseif value == nil then
+            elseif value == nil or (item.guessed and item.guessed.roles) then
                 listing.uncertain = listing.uncertain or {}
                 listing.uncertain.role = true
             end

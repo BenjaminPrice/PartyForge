@@ -17,6 +17,7 @@ Game\GroupChat.lua
 Game\ActivitySource.lua
 Game\NativeResults.lua
 Data\Catalog.lua
+Data\ChatPost.lua
 Network\SendQueue.lua
 Network\InboundBudget.lua
 Interop\OpenGroupCodec.lua
@@ -26,5 +27,6 @@ Interop\OpenGroupNode.lua
 Discovery\Store.lua
 Discovery\OpenGroupSource.lua
 Discovery\NativeSource.lua
+Discovery\ChatSource.lua
 Core\Boot.lua
 Core\PublicApi.lua

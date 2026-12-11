@@ -109,6 +109,7 @@ function GameWorld.new()
     -- options: first, surname, level, faction, guild, group, groupSize, raid, channels,
     -- savedVariables, openGroupLoaded, friends, ignored, secrets, sendResult,
     -- units ({ [token] = { first, surname, faction, isPlayer } }), inInstance, inCombat, who (names),
+    -- guids ({ [guid] = classFile }),
     -- lfgList (a C_LFGList table)
     function world.client(options)
         local client = {
@@ -185,6 +186,13 @@ function GameWorld.new()
             end,
             UnitLevel = function()
                 return options.level or 60
+            end,
+            GetPlayerInfoByGUID = function(guid)
+                local classFile = (options.guids or {})[guid]
+                if classFile then
+                    return classFile:lower(), classFile
+                end
+                return nil
             end,
             UnitFactionGroup = function(unit)
                 local other = (options.units or {})[unit]

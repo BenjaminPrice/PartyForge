@@ -2,7 +2,7 @@ local addonName, ns = ...
 
 local reader = PartyForge.Access.new(_G)
 local frame = CreateFrame("Frame")
-local log, ping, opengroup, recorder, panel
+local log, ping, opengroup, recorder, panel, chatlog
 local nativeCaptureEnabled = false
 local searchTrial
 local nonceCounter = 0
@@ -353,11 +353,12 @@ local function reportSources()
     end
     report(
         string.format(
-            "native: %s%s, %d failed searches; opengroup: %d",
+            "native: %s%s, %d failed searches; opengroup: %d; chat: %d",
             state,
             native.paused and " (paused: results unreadable here)" or "",
             native.failures,
-            sources.opengroup.count
+            sources.opengroup.count,
+            sources.chat.count
         )
     )
 end
@@ -453,7 +454,31 @@ local function onSearchEvent(event, ...)
     end
 end
 
+local function setChatLog(argument)
+    argument = argument:lower()
+    if argument == "on" then
+        chatlog.enabled = true
+        frame:RegisterEvent("CHAT_MSG_CHANNEL")
+        report("chat log on: LookingForGroup and Trade lines are kept with what the parser read, without names")
+    elseif argument == "off" then
+        chatlog.enabled = false
+        frame:UnregisterEvent("CHAT_MSG_CHANNEL")
+        report(string.format("chat log off (%d lines kept)", chatlog:count()))
+    else
+        report("usage: /pfdiag chatlog on|off")
+    end
+end
+
+local function onChannelLine(text, channelName, channelBaseName)
+    if isSecret(text) or isSecret(channelName) or isSecret(channelBaseName) then
+        return
+    end
+    local channel = type(channelBaseName) == "string" and channelBaseName ~= "" and channelBaseName or channelName
+    chatlog:add({ at = time(), channel = channel, text = text }, PartyForge.Discovery.parsePost)
+end
+
 local commands = {
+    chatlog = setChatLog,
     catalog = function()
         local data = ns.CatalogCapture.capture(reader)
         record("catalog", data)
@@ -506,16 +531,19 @@ local commands = {
     status = function()
         report(
             string.format(
-                "%d/%d entries, native capture %s, OpenGroup observation %s",
+                "%d/%d entries, native capture %s, OpenGroup observation %s, chat log %s (%d lines)",
                 log:count(),
                 log.capacity,
                 nativeCaptureEnabled and "on" or "off",
-                opengroup.enabled and "on" or "off"
+                opengroup.enabled and "on" or "off",
+                chatlog.enabled and "on" or "off",
+                chatlog:count()
             )
         )
     end,
     clear = function()
         log:clear()
+        chatlog:clear()
         report("log cleared")
     end,
 }
@@ -525,6 +553,7 @@ local function initialize()
         PartyForgeDiagnosticsDB = {}
     end
     log = ns.Log.attach(PartyForgeDiagnosticsDB)
+    chatlog = ns.ChatLog.attach(PartyForgeDiagnosticsDB)
     ping = ns.Ping.new({
         now = now,
         after = C_Timer.After,
@@ -557,6 +586,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
         end
     elseif event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then
         captureNative("native")
+    elseif event == "CHAT_MSG_CHANNEL" then
+        local text, _, _, channelName = ...
+        onChannelLine(text, channelName, select(9, ...))
     elseif event == "CHAT_MSG_ADDON" then
         onAddonMessage(...)
     elseif event == "PLAYER_REGEN_DISABLED" then
@@ -575,7 +607,7 @@ SlashCmdList.PARTYFORGEDIAG = function(input)
         handler(argument)
     else
         report(
-            "commands: catalog, inventory, listings, native on|off|snapshot, ping, party, og, "
+            "commands: catalog, chatlog on|off, inventory, listings, native on|off|snapshot, ping, party, og, "
                 .. "opengroup on|off, search [category], status, clear"
         )
     end

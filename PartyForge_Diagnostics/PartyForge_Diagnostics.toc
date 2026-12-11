@@ -17,4 +17,5 @@ ActionRecorder.lua
 PartyActions.lua
 PartyPanel.lua
 OpenGroupObserver.lua
+ChatLog.lua
 Commands.lua

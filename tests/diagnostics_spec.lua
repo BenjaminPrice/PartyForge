@@ -5,14 +5,14 @@ describe("PartyForge Diagnostics commands", function()
         local world = harness.new()
 
         assert.are.equal("/pfdiag", world.env.SLASH_PARTYFORGEDIAG1)
-        assert.are.same({ entries = {} }, world.db())
+        assert.are.same({ entries = {}, chatlog = { lines = {} } }, world.db())
         assert.is_nil(world.eventFrame.events.ADDON_LOADED)
         assert.is_true(world.prefixes.PFDiag)
         assert.is_nil(world.prefixes.OpenGroup)
     end)
 
     it("replaces corrupt saved variables", function()
-        assert.are.same({ entries = {} }, harness.new({ savedVariables = "corrupt" }).db())
+        assert.are.same({ entries = {}, chatlog = { lines = {} } }, harness.new({ savedVariables = "corrupt" }).db())
     end)
 
     it("keeps existing entries", function()
@@ -21,7 +21,8 @@ describe("PartyForge Diagnostics commands", function()
         world.slash("status")
 
         assert.are.equal(
-            "PartyForge Diagnostics: 1/200 entries, native capture off, OpenGroup observation off",
+            "PartyForge Diagnostics: 1/200 entries, native capture off, OpenGroup observation off, "
+                .. "chat log off (0 lines)",
             world.lastPrinted()
         )
     end)
@@ -73,8 +74,8 @@ describe("PartyForge Diagnostics commands", function()
 
         assert.are.same({}, world.db().entries)
         assert.are.equal(
-            "PartyForge Diagnostics: commands: catalog, inventory, listings, native on|off|snapshot, ping, party, og, "
-                .. "opengroup on|off, search [category], status, clear",
+            "PartyForge Diagnostics: commands: catalog, chatlog on|off, inventory, listings, native on|off|snapshot, "
+                .. "ping, party, og, opengroup on|off, search [category], status, clear",
             world.printed[3]
         )
         assert.are.equal("PartyForge Diagnostics: usage: /pfdiag native on|off|snapshot", world.printed[4])
@@ -568,6 +569,7 @@ describe("Discovery readout", function()
                 return {
                     native = { searchedAt = 970, count = 3, paused = true, failures = 1 },
                     opengroup = { count = 2 },
+                    chat = { count = 4 },
                 }
             end,
         }
@@ -582,7 +584,7 @@ describe("Discovery readout", function()
         assert.are.same({
             "PartyForge Diagnostics: 2 listings",
             "PartyForge Diagnostics: native: 3 from a search 30s ago (paused: results unreadable here), "
-                .. "1 failed searches; opengroup: 2",
+                .. "1 failed searches; opengroup: 2; chat: 4",
             'PartyForge Diagnostics:   Og Lead: group, Blackrock Depths, needs healer; title empty; note "last spot"; '
                 .. "12s old, opengroup",
             'PartyForge Diagnostics:   Solo Guy: player, no activity, plays not stated; title "Anything"; '
@@ -704,5 +706,74 @@ describe("Group Finder search test", function()
 
         assert.are.equal(2, #world.entries("native"))
         assert.are.equal("results", world.entries("native-search")[1].data.outcome)
+    end)
+end)
+
+describe("Chat log", function()
+    local function channelLine(world, text, author, channel)
+        world.fire("CHAT_MSG_CHANNEL", text, author, "", "2. " .. channel, "", "", 0, 2, channel)
+    end
+
+    it("keeps LookingForGroup and Trade lines with what the parser read, without authors", function()
+        local world = harness.new()
+        world.slash("chatlog on")
+
+        channelLine(world, "LFM BRD 3/5 need heals", "Lead Er", "LookingForGroup 47")
+        channelLine(world, "WTS bags", "Sell Er", "Trade 47")
+        channelLine(world, "LFM BRD need tank", "Gen Er", "General 47")
+        world.slash("chatlog off")
+
+        local lines = world.db().chatlog.lines
+        assert.are.equal(2, #lines)
+        assert.are.same({
+            at = 1000,
+            channel = "LookingForGroup",
+            text = "LFM BRD 3/5 need heals",
+            got = {
+                kind = "group",
+                activities = {},
+                roles = { tank = false, healer = true, damage = false },
+                size = 3,
+                guessed = { activities = false, roles = false, size = false },
+            },
+        }, lines[1])
+        assert.are.same({ at = 1000, channel = "Trade", text = "WTS bags" }, lines[2])
+        assert.is_false(containsText(world.db(), "Lead Er"))
+        assert.are.equal("PartyForge Diagnostics: chat log off (2 lines kept)", world.lastPrinted())
+        assert.is_nil(world.eventFrame.events.CHAT_MSG_CHANNEL)
+    end)
+
+    it("keeps the newest 200 lines, cut to 255 bytes, and clears with the log", function()
+        local world = harness.new()
+        world.slash("chatlog on")
+
+        for index = 1, 201 do
+            channelLine(world, "line " .. index .. " " .. string.rep("x", 300), "Some One", "Trade 47")
+        end
+
+        local lines = world.db().chatlog.lines
+        assert.are.equal(200, #lines)
+        assert.is_truthy(lines[1].text:find("^line 2 "))
+        assert.are.equal(255, #lines[1].text)
+        world.slash("clear")
+        assert.are.same({}, world.db().chatlog.lines)
+    end)
+
+    it("skips hidden lines and explains usage", function()
+        local hidden = require("support.secret").new()
+        local world = harness.new({
+            globals = {
+                issecretvalue = function(value)
+                    return value == hidden
+                end,
+            },
+        })
+        world.slash("chatlog on")
+
+        channelLine(world, hidden, "Some One", "Trade 47")
+        world.slash("chatlog")
+
+        assert.are.same({}, world.db().chatlog.lines)
+        assert.are.equal("PartyForge Diagnostics: usage: /pfdiag chatlog on|off", world.lastPrinted())
     end)
 end)

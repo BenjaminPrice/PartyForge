@@ -36,8 +36,11 @@ PartyForge = {
             local store = ns.Boot.discovery()
             return store and store:revision() or 0
         end,
-        -- { native = { searchedAt, count, paused, failures }, opengroup = { count } }; nil before login.
+        -- { native = { searchedAt, count, paused, failures }, opengroup = { count }, chat = { count } };
+        -- nil before login.
         sources = ns.Boot.discoverySources,
+        -- { kind, activities, roles, size, levelMin, levelMax, text, guessed } or nil.
+        parsePost = ns.Boot.parsePost,
     },
     OpenGroup = {
         -- Snapshot copy of the OpenGroup node; nil before login.

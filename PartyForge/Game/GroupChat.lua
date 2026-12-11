@@ -1,7 +1,7 @@
 local _, ns = ...
 
--- Public chat lines that advertise a group or ask for one. Only decides whether a line looks like
--- a group post; nothing about the line is kept.
+-- Public chat lines that advertise a group or ask for one: whether a line is a group post, and
+-- whether it seeks players for a group or a group for a player. Nothing about the line is kept.
 local GroupChat = {}
 ns.GroupChat = GroupChat
 
@@ -36,23 +36,17 @@ local SERVICES = {
     "crafting",
     "guild",
 }
-local ROLE_WORDS = {
-    "tanks?",
-    "tnk",
-    "mt",
-    "prot",
-    "heals?",
-    "healers?",
-    "healz",
-    "resto",
-    "dps",
-    "rdps",
-    "mdps",
-    "casters?",
-    "melee",
-    "ranged",
-    "dmg",
-}
+local TANK_WORDS = { "tanks?", "tnk", "mt", "prot", "tanque" }
+local HEALER_WORDS =
+    { "heals?", "healers?", "healz", "heala", "hps", "resto", "heiler", "soigneur", "sanador", "curandero" }
+local DAMAGE_WORDS = { "dps", "dd", "rdps", "mdps", "casters?", "melee", "ranged", "damage", "dmg" }
+local ROLE_WORDS = {}
+for _, list in ipairs({ TANK_WORDS, HEALER_WORDS, DAMAGE_WORDS }) do
+    for _, word in ipairs(list) do
+        ROLE_WORDS[#ROLE_WORDS + 1] = word
+    end
+end
+GroupChat.ROLE_WORDS = { tank = TANK_WORDS, healer = HEALER_WORDS, damage = DAMAGE_WORDS }
 local CLASS_WORDS = {
     "priest",
     "druid",
@@ -88,7 +82,7 @@ local function any(text, patterns)
 end
 
 -- Strips links, colours and textures so only the words remain.
-local function plain(text)
+function GroupChat.plain(text)
     return (
         text:gsub("|c%x%x%x%x%x%x%x%x", "")
             :gsub("|r", "")
@@ -97,7 +91,14 @@ local function plain(text)
             :gsub("{.-}", "")
             :gsub("[%[%]]", " ")
             :gsub("%s+", " ")
+            :gsub("^ ", "")
+            :gsub(" $", "")
     )
+end
+
+-- Whole-word match; pattern is a Lua pattern without anchors.
+function GroupChat.has(text, pattern)
+    return has(text, pattern)
 end
 
 -- "LF2M", "LFM1", "need 2 more", "3 more"
@@ -119,6 +120,16 @@ local function asksForClass(text)
     return false
 end
 
+-- "LookingForGroup" from "LookingForGroup 47" or "2. LookingForGroup - City"; nil when unknown.
+function GroupChat.channelLabel(baseName, name)
+    local label = type(baseName) == "string" and baseName ~= "" and baseName or name
+    if type(label) ~= "string" then
+        return nil
+    end
+    label = label:gsub("^%d+%.%s*", ""):gsub("%s+%-.*$", ""):gsub("%s*%d+$", "")
+    return label ~= "" and label or nil
+end
+
 function GroupChat.isWatchedChannel(name)
     if type(name) ~= "string" then
         return false
@@ -132,13 +143,14 @@ function GroupChat.isWatchedChannel(name)
     return false
 end
 
-function GroupChat.looksLikeGroupPost(text)
+-- "player" for someone seeking a group, "group" for a group seeking players, nil for anything else.
+function GroupChat.classify(text)
     if type(text) ~= "string" or #text < 3 then
-        return false
+        return nil
     end
-    local words = " " .. plain(text):lower() .. " "
+    local words = " " .. GroupChat.plain(text):lower() .. " "
     if any(words, SALES) then
-        return false
+        return nil
     end
     local roleWanted = has(words, "lf") and any(words, ROLE_WORDS) and words:find("lf%s+%a") ~= nil
     local seeking = any(words, SEEK_WORDS)
@@ -151,16 +163,21 @@ function GroupChat.looksLikeGroupPost(text)
         or any(words, { "need", "needs" })
         or words:find("%d%s*/%s*%d") ~= nil
     if not forPlayer and not forGroup then
-        return false
+        return nil
     end
+    local kind = forPlayer and "player" or "group"
     local clear = forPlayer
         or any(words, SEEKING_MORE)
         or asksForCount(words) ~= nil
         or roleWanted
         or asksForClass(words)
         or seeking
-    if clear then
-        return true
+    if clear or (not any(words, SERVICES) and any(words, ROLE_WORDS)) then
+        return kind
     end
-    return not any(words, SERVICES) and any(words, ROLE_WORDS)
+    return nil
+end
+
+function GroupChat.looksLikeGroupPost(text)
+    return GroupChat.classify(text) ~= nil
 end
