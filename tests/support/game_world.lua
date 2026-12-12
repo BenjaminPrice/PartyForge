@@ -27,12 +27,58 @@ local function newFrame(client)
     return frame
 end
 
+-- party1.. from options.party; groupSize stays whatever the test set.
+local function partyMember(options, unit)
+    local index = type(unit) == "string" and tonumber(unit:match("^party(%d)$"))
+    return index and (options.party or {})[index] or nil
+end
+
+-- The game's own listing calls on a client's C_LFGList, answering through events as the game does.
+local function installFinder(world, client, lfgList, finder)
+    finder.calls, finder.active, finder.roles = {}, false, { tank = false, healer = false, dps = false }
+    local function answer(event, ...)
+        local args = { ... }
+        world.schedule(0.2, function()
+            client.fire(event, unpack(args))
+        end)
+    end
+    local function listing(kind)
+        return function(data)
+            finder.calls[#finder.calls + 1] = { kind = kind, data = data }
+            if finder.refuse then
+                answer("ADDON_ACTION_BLOCKED", "PartyForge", "C_LFGList." .. kind .. "()")
+                return
+            end
+            finder.active = kind ~= "RemoveListing"
+            finder.data = finder.active and data or nil
+            answer("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+        end
+    end
+    lfgList.CreateListing = listing("CreateListing")
+    lfgList.UpdateListing = listing("UpdateListing")
+    lfgList.RemoveListing = listing("RemoveListing")
+    lfgList.HasActiveEntryInfo = function()
+        return finder.active
+    end
+    return {
+        GetRoles = function()
+            return finder.roles
+        end,
+        SetRoles = function(roles)
+            finder.calls[#finder.calls + 1] = { kind = "SetRoles", data = roles }
+            finder.roles = roles
+            return true
+        end,
+    }
+end
+
 function GameWorld.new()
     local world = { clock = 1000, timers = {}, clients = {}, external = {}, log = {} }
 
     local function schedule(seconds, callback, interval)
         world.timers[#world.timers + 1] = { at = world.clock + seconds, callback = callback, interval = interval }
     end
+    world.schedule = schedule
 
     function world.advance(seconds)
         local target = world.clock + seconds
@@ -113,7 +159,12 @@ function GameWorld.new()
     -- units ({ [token] = { first, surname, faction, isPlayer } }), inInstance, inCombat, who (names),
     -- guids ({ [guid] = classFile }),
     -- lfgList (a C_LFGList table), ui (true: the frame API for windows, see FakeUI),
-    -- globals (extra globals, such as other addons)
+    -- globals (extra globals, such as other addons),
+    -- class (the player's class file, PRIEST unless given), role (TANK, HEALER, DAMAGER or NONE),
+    -- classRoles ({ tank, healer, damage }: what UnitGetAvailableRoles returns; nothing when absent),
+    -- leader (false: another member leads), party ({ { class, level, role } } for party1..),
+    -- finder (the game's own listing calls: { refuse = true } makes the game refuse them)
+    -- Options are read live, so a test can change them after login.
     function world.client(options)
         local client = {
             fullName = options.first .. " " .. options.surname,
@@ -187,8 +238,36 @@ function GameWorld.new()
                 end
                 return nil
             end,
-            UnitLevel = function()
+            UnitLevel = function(unit)
+                local member = unit ~= "player" and partyMember(options, unit)
+                if member then
+                    return member.level or 60
+                end
                 return options.level or 60
+            end,
+            UnitClass = function(unit)
+                local member = unit ~= "player" and partyMember(options, unit)
+                local class = member and member.class or options.class or "PRIEST"
+                return class:sub(1, 1) .. class:sub(2):lower(), class, 1
+            end,
+            UnitExists = function(unit)
+                return unit == "player" or partyMember(options, unit) ~= nil
+            end,
+            UnitGroupRolesAssigned = function(unit)
+                local member = unit ~= "player" and partyMember(options, unit)
+                if member then
+                    return member.role or "NONE"
+                end
+                return options.role or "NONE"
+            end,
+            UnitIsGroupLeader = function()
+                return options.leader ~= false
+            end,
+            UnitGetAvailableRoles = function()
+                local roles = options.classRoles
+                if roles then
+                    return roles.tank, roles.healer, roles.damage
+                end
             end,
             GetPlayerInfoByGUID = function(guid)
                 local classFile = (options.guids or {})[guid]
@@ -250,6 +329,10 @@ function GameWorld.new()
                 end,
             },
         })
+        if options.finder then
+            globals.C_LFGList = globals.C_LFGList or {}
+            globals.C_LFGListRoles = installFinder(world, client, globals.C_LFGList, options.finder)
+        end
         client.settings = FakeSettings.install(globals)
         for key, value in pairs(options.globals or {}) do
             globals[key] = value

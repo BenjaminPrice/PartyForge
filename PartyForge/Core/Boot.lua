@@ -28,6 +28,9 @@ local preferences
 local playerFaction
 local sendQueue
 local peerStore
+local publisher
+local finderListing
+local ownListing
 local active = {}
 local started = false
 local onStart = {}
@@ -209,6 +212,29 @@ local function start()
     ownPost = function(author)
         return isMe(author) or isIgnored(author)
     end
+    publisher = ns.OpenGroupPublisher.new({
+        now = now,
+        saved = savedSection("listing"),
+        peers = peerStore,
+        send = function(name, message)
+            return node:send(name, message)
+        end,
+        silent = function()
+            return node:silent()
+        end,
+        me = function()
+            return me
+        end,
+        shard = function()
+            return ns.Shard.read(reader, shardSeenInChat)
+        end,
+        party = function()
+            return ns.Party.read(reader)
+        end,
+        excluded = isIgnored,
+    })
+    finderListing = ns.GroupFinderListing.new({ reader = reader, clock = clock })
+    local openGroupLoaded = reader:call("C_AddOns", "IsAddOnLoaded", Boot.OPENGROUP_ADDON).value == true
     local fromOpenGroup = ns.OpenGroupSource.callbacks(discovery)
     listings = ns.OpenGroupListings.new({
         now = now,
@@ -242,7 +268,8 @@ local function start()
         newToken = newToken,
         random = math.random,
         listings = listings,
-        passive = reader:call("C_AddOns", "IsAddOnLoaded", Boot.OPENGROUP_ADDON).value == true,
+        own = publisher,
+        passive = openGroupLoaded,
         digests = {
             onFinderDigest = function(_, reporter, data)
                 if isOn("relay") then
@@ -257,6 +284,28 @@ local function start()
         },
     })
     node:setEnabled(isOn("opengroup"))
+    ownListing = ns.OwnListing.new({
+        publisher = publisher,
+        finder = finderListing,
+        party = function()
+            return ns.Party.read(reader)
+        end,
+        classRoles = function()
+            return ns.Party.classRoles(reader)
+        end,
+        passive = function()
+            return openGroupLoaded
+        end,
+        networkOn = function()
+            return isOn("opengroup")
+        end,
+        inCombat = function()
+            return reader:call(nil, "InCombatLockdown").value == true
+        end,
+        catalog = function()
+            return catalog
+        end,
+    })
     for _, source in ipairs(ns.Preferences.SOURCES) do
         active[source] = isOn(source)
     end
@@ -269,6 +318,8 @@ local function start()
     end)
     C_Timer.NewTicker(Boot.TICK_INTERVAL, function()
         guarded(node.tick, node)
+        guarded(publisher.partyChanged, publisher)
+        guarded(publisher.tick, publisher)
         guarded(native.expire, native)
         guarded(chat.expire, chat)
         guarded(relays.expire, relays)
@@ -295,6 +346,7 @@ local function stopSource(source)
     elseif source == "relay" then
         relays:clear()
     elseif source == "opengroup" then
+        publisher:drop()
         node:setEnabled(false)
         sendQueue:clear()
         listings:clear()
@@ -365,10 +417,30 @@ function handlers.CHAT_MSG_ADDON(prefix, message, distribution, sender)
     end
 end
 
+local function partyChanged()
+    guarded(publisher.partyChanged, publisher)
+end
+
 function handlers.GROUP_ROSTER_UPDATE()
     guarded(node.greetGroup, node)
+    partyChanged()
     refreshShardSoon()
 end
+
+handlers.PARTY_LEADER_CHANGED = partyChanged
+handlers.PLAYER_ROLES_ASSIGNED = partyChanged
+
+function handlers.LFG_LIST_ACTIVE_ENTRY_UPDATE()
+    guarded(finderListing.onEntryUpdate, finderListing)
+end
+
+local function onActionRefused(addon)
+    if readable(addon) then
+        guarded(finderListing.onRefused, finderListing, addon)
+    end
+end
+handlers.ADDON_ACTION_BLOCKED = onActionRefused
+handlers.ADDON_ACTION_FORBIDDEN = onActionRefused
 
 function handlers.LFG_LIST_SEARCH_RESULTS_RECEIVED()
     if isOn("native") then
@@ -491,6 +563,7 @@ function Boot.status()
     end
     local status = node:status()
     status.failures = { count = failures.count, last = failures.last }
+    status.ownListing = ownListing:status()
     return status
 end
 
@@ -538,6 +611,11 @@ end
 -- The player's settings; nil before login.
 function Boot.preferences()
     return preferences
+end
+
+-- The player's own listing (OwnListing); nil before login.
+function Boot.ownListing()
+    return ownListing
 end
 
 -- How many OpenGroup users PartyForge knows; nil before login.

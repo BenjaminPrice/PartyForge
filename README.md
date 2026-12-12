@@ -1,6 +1,6 @@
 # PartyForge
 
-A Dungeon Finder and Party Finder addon for WoW Forever. It is in early development; so far it has a window for browsing groups and players looking for groups.
+A Dungeon Finder and Party Finder addon for WoW Forever. It is in early development; so far it has a window for browsing groups and players looking for groups, and for posting your own listing.
 
 ## OpenGroup network
 
@@ -13,7 +13,9 @@ PartyForge takes part in the [OpenGroup](https://github.com/openmap-world/opengr
 - group listings from OpenGroup users, passed on as OpenGroup does: each new or refreshed listing goes to up to 3 known users (other shards first) for at most two hops, and up to 5 fresh listings go to anyone who says hello;
 - digests from OpenGroup users who report other shards: those shards' Group Finder groups and LookingForGroup posts. These are received only; PartyForge does not report its own shard.
 
-Listings are kept in memory only: up to 300, each for 5 minutes after its leader last sent it. A listing that arrives second-hand gets a hello to its leader and is dropped after a minute unless the leader confirms it. Removals (delists) are applied and passed on the same way. PartyForge does not publish listings of its own yet.
+Listings are kept in memory only: up to 300, each for 5 minutes after its leader last sent it. A listing that arrives second-hand gets a hello to its leader and is dropped after a minute unless the leader confirms it. Removals (delists) are applied and passed on the same way.
+
+Your own listing (see [My listing](#my-listing)) is sent the way OpenGroup sends its own: to 25 live OpenGroup users in turn every 90 seconds, to each user who says hello, and as a delist to the 40 most recently heard users. Every post, change and delist takes a new sequence number, saved between sessions. A party leader's listing carries the party's size, classes, levels and the roles it still needs, and party changes are sent at most every 45 seconds.
 
 Sending is limited to a burst of 8 messages, then one per second; each sender gets a burst of 20 incoming messages, then one per second. Known users (name, shard, level, version, last heard) are kept for up to a week, at most 600, in `SavedVariables/PartyForge.lua`. "No player named …" lines caused by these whispers are hidden. When OpenGroup is installed too, PartyForge only listens.
 
@@ -48,7 +50,18 @@ Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(k
 - **Whisper** opens the chat box with an editable message to the leader; nothing is sent until you press Enter. **Invite** is offered only for players looking for a group. Both are off for your own listings.
 - **Status line:** each source's state.
 
-The gear button on the window opens PartyForge's settings. Addons can call `PartyForge.UI.toggle()`, `isShown()`, `openSettings()` and `skin()`.
+**My listing**, next to the sort order, opens the listing editor in the window; see below. The gear button on the window opens PartyForge's settings. Addons can call `PartyForge.UI.toggle()`, `isShown()`, `openSettings()` and `skin()`.
+
+## My listing
+
+The **My listing** button opens an editor in place of the cards:
+
+- **On your own:** up to three activities from one Group Finder category, the roles you play (roles your class can't play are greyed out), a title of up to 40 characters and a note of up to 60. Your level and class are added for you.
+- **As a party leader:** activities, title and note. The roles your group needs come from your party's assigned roles, as in the game's Group Finder (one tank, one healer and three damage; members without a role count as damage), along with the party's size, classes and levels. Only the leader can post for a party.
+
+**Post** lists you on the OpenGroup network, where OpenGroup and PartyForge users see it, and in the game's own Group Finder. The game reads a listing's note only from its own window, so the Group Finder shows your activities and roles without the note (the info icon by the note says so). Posting to the game's Group Finder needs your click, so it happens only from Post, Update and Delist, never on its own; if the game refuses it, your OpenGroup listing stays up and the window says so. While you are listed, a green strip above the cards shows what is listed, when OpenGroup users last got it and whether the Group Finder has it, with **Edit** and **Delist**. Delist takes the listing off both; PartyForge never removes a Group Finder listing you made in the game's own window.
+
+Your OpenGroup listing is withdrawn by itself when it no longer fits: you join a group after listing on your own, or your group's leader changes, the group fills or breaks up. The game's Group Finder listing follows the game's own rules. Posting is off in combat, while OpenGroup itself is installed (it lists you instead) and while the OpenGroup network is turned off in settings; turning the network off drops your listing, which OpenGroup users then forget within 5 minutes.
 
 ## Settings
 

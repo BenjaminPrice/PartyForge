@@ -35,6 +35,7 @@ Methods.__index = Methods
 --   isMe(name); short(name); isIgnored(name); inGuild(); groupDistribution() -> "PARTY"|"RAID"|nil
 --   inCombat(); newToken(); random(n) -> 1..n; passive (true when OpenGroup itself is loaded: listen only)
 --   digests (optional): onFinderDigest(reporter, data), onChatDigest(reporter, data)
+--   own (optional): message() -> the player's own listing to send, or nil
 function Node.new(deps)
     return setmetatable({
         deps = deps,
@@ -166,6 +167,13 @@ function Methods:sendKnownListings(to)
     end
 end
 
+function Methods:sendOwnListing(to)
+    local message = self.deps.own and self.deps.own:message()
+    if message then
+        self:send(to, message)
+    end
+end
+
 function Methods:learnPeer(sender, data)
     local isNew = self.deps.peers:get(sender) == nil
     self.deps.peers:add(sender, data.shard, data.level, data.clientVersion)
@@ -184,11 +192,13 @@ function handlers:H1(data, sender)
     end
     self.answeredAt[sender] = now
     self:send(sender, self:answerMessage())
+    self:sendOwnListing(sender)
     self:sendKnownListings(sender)
     self:sharePeers(sender, data.shard)
 end
 
 function handlers:A1(data, sender)
+    self:sendOwnListing(sender)
     if self:learnPeer(sender, data) then
         self:sharePeers(sender, data.shard)
     end
