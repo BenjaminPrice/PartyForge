@@ -288,9 +288,6 @@ local TEMPLATE_PARTS = {
         widget.CloseButton = newWidget(ui, "Button", nil, widget, "UIPanelCloseButton")
         widget.CloseButton.frameLevel = 510
     end,
-    UICheckButtonTemplate = function(_, widget)
-        widget.Text = widget:CreateFontString()
-    end,
     UIPanelButtonTemplate = function(_, widget)
         textures(widget, { "Left", "Middle", "Right", "highlightTexture" })
     end,

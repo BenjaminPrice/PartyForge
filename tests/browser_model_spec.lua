@@ -43,9 +43,9 @@ local function listing(fields)
     return out
 end
 
-local function rowsFor(world, state, level)
+local function rowsFor(world, state)
     state = state or Model.defaultState()
-    return Model.rows(world.store:list(Model.storeFilter(state, level)), state)
+    return Model.rows(world.store:list(Model.storeFilter(state)), state)
 end
 
 local function keys(rows)
@@ -76,7 +76,6 @@ describe("BrowserModel rows", function()
                 roles = { "healer" },
                 rolesText = "H",
                 rolesUncertain = false,
-                levelUncertain = false,
                 size = "3/5",
                 sizeValue = 3,
                 badges = "OG",
@@ -205,12 +204,12 @@ describe("BrowserModel rows", function()
         assert.are.same({ "chat:Near" }, keys(rowsFor(world, state)))
     end)
 
-    it("passes activity, role and level filters to the store", function()
+    it("passes activity and role filters to the store", function()
         local state = Model.defaultState()
-        assert.are.same({}, Model.storeFilter(state, 58))
+        assert.are.same({}, Model.storeFilter(state))
 
-        state.activities, state.role, state.fitsLevel = { 811 }, "healer", true
-        assert.are.same({ activities = { 811 }, role = "healer", level = 58 }, Model.storeFilter(state, 58))
+        state.activities, state.role = { 811 }, "healer"
+        assert.are.same({ activities = { 811 }, role = "healer" }, Model.storeFilter(state))
 
         local world = newWorld()
         world.store:put(listing({ roles = { healer = true } }))
@@ -218,12 +217,6 @@ describe("BrowserModel rows", function()
         byRole.role = "tank"
         assert.is_true(rowsFor(world, byRole)[1].rolesUncertain)
         assert.are.equal("H", rowsFor(world, byRole)[1].rolesText)
-        world.store:put(listing({ activities = {} }))
-        local byLevel = Model.defaultState()
-        byLevel.fitsLevel = true
-        assert.is_true(rowsFor(world, byLevel, 58)[1].levelUncertain)
-        assert.are.same({ "Level range unknown." }, Model.rowHints(rowsFor(world, byLevel, 58)[1]))
-        assert.is_false(rowsFor(world, Model.defaultState(), 58)[1].levelUncertain)
     end)
 
     it("sorts newest first, by name, by activity or largest group first", function()
@@ -373,14 +366,13 @@ describe("BrowserModel state", function()
         assert.are.same({
             activities = { 811, 812 },
             role = "healer",
-            fitsLevel = true,
             origins = { native = true, opengroup = true, chat = false, shard = true },
             text = "brd",
             sort = { column = "size", descending = true },
             collapsed = { group = false, player = true },
         }, state)
         assert.is_nil(Model.restoreState({ activities = {} }).activities)
-        assert.is_false(Model.restoreState({ fitsLevel = false }).fitsLevel)
+        assert.is_nil(state.fitsLevel)
     end)
 
     it("knows when any filter is set", function()
@@ -391,9 +383,6 @@ describe("BrowserModel state", function()
             end,
             function(s)
                 s.role = "tank"
-            end,
-            function(s)
-                s.fitsLevel = true
             end,
             function(s)
                 s.origins.chat = false

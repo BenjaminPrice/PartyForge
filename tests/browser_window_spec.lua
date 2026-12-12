@@ -139,6 +139,11 @@ describe("Browser window", function()
         assert.are.equal("PartyForge", frame.title)
         assert.is_true(frame.portraitHidden)
         assert.are.same({ "PartyForgeBrowserFrame" }, client.globals.UISpecialFrames)
+        assert.are.same({}, client.ui.all("UICheckButtonTemplate"))
+        assert.are.same(
+            { { "TOPLEFT", frame, "TOPLEFT", 12, -60 } },
+            client.ui.all("WowStyle1DropdownTemplate")[5].points
+        )
         client.api().UI.toggle()
         assert.is_false(frame:IsShown())
         slash(client, "  ")

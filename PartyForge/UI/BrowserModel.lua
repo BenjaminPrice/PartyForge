@@ -34,7 +34,6 @@ function BrowserModel.defaultState()
     return {
         activities = nil,
         role = nil,
-        fitsLevel = false,
         origins = { native = true, opengroup = true, chat = true, shard = true },
         text = "",
         sort = { column = "age", descending = false },
@@ -71,7 +70,6 @@ function BrowserModel.restoreState(saved)
         state.activities = #ids > 0 and ids or nil
     end
     state.role = isRole(saved.role) and saved.role or nil
-    state.fitsLevel = saved.fitsLevel == true
     if type(saved.origins) == "table" then
         for _, origin in ipairs(BrowserModel.ORIGINS) do
             state.origins[origin] = saved.origins[origin] ~= false
@@ -96,16 +94,12 @@ function BrowserModel.isFiltered(state)
             return true
         end
     end
-    return state.activities ~= nil or state.role ~= nil or state.fitsLevel or state.text ~= ""
+    return state.activities ~= nil or state.role ~= nil or state.text ~= ""
 end
 
 -- Filters the store applies; the rest (origins, text) are applied to its result.
-function BrowserModel.storeFilter(state, level)
-    return {
-        activities = state.activities,
-        role = state.role,
-        level = state.fitsLevel and level or nil,
-    }
+function BrowserModel.storeFilter(state)
+    return { activities = state.activities, role = state.role }
 end
 
 -- "shard" for anything reported from another shard; otherwise the listing's source.
@@ -351,7 +345,6 @@ local function rowOf(group)
         roles = roles,
         rolesText = rolesText,
         rolesUncertain = rolesGuessed or rolesUnknown or uncertain.role == true,
-        levelUncertain = uncertain.level == true,
         size = sizeText(primary, guessedField(primary, "size")),
         sizeValue = primary.kind ~= "player" and primary.size or nil,
         badges = table.concat(badgesOf(group), "+"),
@@ -393,7 +386,7 @@ local function sortRows(rows, sort)
     end)
 end
 
--- listings: the store's list for storeFilter(state, level). Returns the rows to show.
+-- listings: the store's list for storeFilter(state). Returns the rows to show.
 function BrowserModel.rows(listings, state)
     local needle = (state.text or ""):lower():match("^%s*(.-)%s*$")
     local kept = {}
@@ -423,9 +416,6 @@ function BrowserModel.rowHints(row)
     end
     if guessedField(primary, "size") then
         hints[#hints + 1] = "Group size guessed from the post."
-    end
-    if row.levelUncertain then
-        hints[#hints + 1] = "Level range unknown."
     end
     if not firstHand(primary) then
         hints[#hints + 1] = "Reported by another player, not seen by you."

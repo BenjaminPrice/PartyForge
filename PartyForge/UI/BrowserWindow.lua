@@ -303,16 +303,6 @@ function Methods:buildFilters()
 
     self:buildSearch()
 
-    local fits = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-    fits:SetSize(24, 24)
-    fits:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PADDING, Window.SECOND_ROW_Y)
-    fits:SetScript("OnClick", function(button)
-        state.fitsLevel = button:GetChecked() == true
-        self:filtersChanged()
-    end)
-    self.deps.skin:apply("checkbox", fits)
-    self.fitsCheck = fits
-
     self.sortDropdown = self:dropdown(160, function(_, root)
         for _, sort in ipairs(Model.SORTS) do
             root:CreateRadio(sort.label, function(column)
@@ -323,7 +313,7 @@ function Methods:buildFilters()
             end, sort.column)
         end
     end)
-    self.sortDropdown:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PADDING + 150, Window.SECOND_ROW_Y)
+    self.sortDropdown:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PADDING, Window.SECOND_ROW_Y)
 end
 
 -- The Group Finder search: a category and the button that runs it.
@@ -794,9 +784,6 @@ function Methods:refreshFilters()
     end
     self.sourceDropdown:OverrideText(shown == #Model.ORIGINS and "All sources" or ("Sources: " .. shown))
     self.sortDropdown:OverrideText("Sort: " .. Model.sortLabel(state))
-    local level = self.deps.player().level
-    self.fitsCheck.Text:SetText(level and ("Fits level " .. level) or "Fits my level")
-    self.fitsCheck:SetChecked(state.fitsLevel)
     self.resetButton:SetEnabled(Model.isFiltered(state))
     local label = "Category"
     for _, category in ipairs(catalog:categories()) do
@@ -813,7 +800,7 @@ function Methods:refresh()
     end
     local store, deps = self.deps.store(), self.deps
     self.revision = store and store:revision() or -1
-    local listings = store and store:list(Model.storeFilter(self.state, deps.player().level)) or {}
+    local listings = store and store:list(Model.storeFilter(self.state)) or {}
     self.rows = Model.rows(listings, self.state)
     self.scrollBox:SetDataProvider(
         CreateDataProvider(Model.entries(self.rows, self.state)),
