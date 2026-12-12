@@ -67,6 +67,35 @@ describe("ChatSource", function()
         assert.are.equal(1, world.source:status().count)
     end)
 
+    it("clears the posts it listed and leaves a relayed copy that replaced one", function()
+        local world = newWorld()
+        world.source:observe(line("Lead Er", "LFM BRD need heals"))
+        world.source:observe(line("Other One", "LFM strat need tank"))
+        world.store:remove("chat:Other One")
+        world.store:put({
+            key = "chat:Other One",
+            source = "chat",
+            owner = { name = "Other One" },
+            kind = "group",
+            activities = {},
+            roles = {},
+            title = { status = "notProvided" },
+            note = { status = "text", text = "relayed" },
+            where = { shard = 12 },
+            freshness = { sentAt = START, expiresAt = START + 600 },
+            trust = { confirmed = false, hops = 1, via = "Re Porter" },
+            reachability = { contact = "whisper", structuredRequest = false },
+        })
+
+        world.source:clear()
+
+        assert.is_nil(world.store:get("chat:Lead Er"))
+        assert.are.equal("relayed", world.store:get("chat:Other One").note.text)
+        world.now = START + 700
+        world.source:expire()
+        assert.is_not_nil(world.store:get("chat:Other One"))
+    end)
+
     it("ignores lines that are not group posts", function()
         local world = newWorld()
 

@@ -66,6 +66,17 @@ function Methods:expire()
     end
 end
 
+-- Removes the posts this source listed, leaving posts relayed from other shards.
+function Methods:clear()
+    for key in pairs(self.postedAt) do
+        local stored = self.deps.store:get(key)
+        if stored and stored.trust.hops == 0 then
+            self.deps.store:remove(key)
+        end
+    end
+    self.postedAt = {}
+end
+
 -- count includes posts relayed from other shards.
 function Methods:status()
     return { count = self.deps.store:countSource(ChatSource.SOURCE) }

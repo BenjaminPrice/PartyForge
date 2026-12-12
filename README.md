@@ -42,13 +42,22 @@ Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(k
 
 `/pf` or `/partyforge` opens and closes the window; the key binding "Toggle PartyForge" (under AddOns in Key Bindings, unbound by default) does the same, and Escape closes it. `/pf reset` puts it back in the middle of the screen at its default size. It can be moved and resized, and remembers where it was and the filters you chose.
 
-- **Top bar:** words to find in names, activities, titles and notes; activities (by category, or the dungeons and raids that suit your level); a role; sources (Group Finder, OpenGroup, chat, other shards); Reset; and a Search button that runs the game's Group Finder search in the chosen category when you click it (off in combat and inside instances). Below it: listings that fit your level, and the sort order.
+- **Top bar:** words to find in names, activities, titles and notes; activities (by category, or the dungeons and raids that suit your level); a role; sources (Group Finder, OpenGroup, chat, other shards); Reset; and a Search button that runs the game's Group Finder search in the chosen category when you click it (off in combat and inside instances). Below it: the sort order. "Suitable for my level" in the activity menu picks the dungeons and raids for your level.
 - **Cards:** groups and players under their own headers, which collapse with a click. Each card shows the name in class colour and level, activity, the title or first line of the note, roles (counts of members by role, or the roles needed or played), group size, coloured source badges ("GF", "OG", "Chat", "Shard N") and age. A group seen from several sources shows once with every badge; what you saw yourself is preferred over reports. Anything guessed from chat wording is marked. Listings whose role or level range is unknown stay in the list.
 - **Hover:** details appear beside the window: members, title, every distinct message from its sources, activities with level ranges, the leader's zone, and where and when each source saw it. Nothing is shown for a listing without a message.
 - **Whisper** opens the chat box with an editable message to the leader; nothing is sent until you press Enter. **Invite** is offered only for players looking for a group. Both are off for your own listings.
 - **Status line:** each source's state.
 
-With ElvUI or EllesmereUI the window takes their look through their skinning support (EllesmereUI's per-addon skin setting applies); without them it uses the game's default look. If a UI suite raises an error, PartyForge stops using it for the session. Addons can call `PartyForge.UI.toggle()`, `isShown()` and `skin()`.
+The gear button on the window opens PartyForge's settings. Addons can call `PartyForge.UI.toggle()`, `isShown()`, `openSettings()` and `skin()`.
+
+## Settings
+
+PartyForge's settings are under Options > AddOns > PartyForge, also opened by the gear button on the window or `/pf settings`. The Options window's Defaults button restores them all.
+
+- **Look:** Automatic (EllesmereUI if it is loaded, otherwise ElvUI, otherwise the game's look), Forever (the game's own look), PartyForge (flat charcoal panels with an ember accent, drawn with the game's fonts and icons), EllesmereUI or ElvUI (listed only while that suite is loaded). EllesmereUI's per-addon skin setting still applies. A new look takes effect after a reload, which PartyForge offers to do. If a look raises an error, PartyForge stops using it for the session and falls back to the game's look.
+- **Window scale** (70–130%) and **Reset** for the window's position and size.
+- **Sources:** Group Finder results, the OpenGroup network, group posts in public chat, and groups from other shards (which arrive through the OpenGroup network). Turning one off removes its listings straight away. With the OpenGroup network off, PartyForge sends nothing to anyone, passes nothing on and ignores OpenGroup messages until it is turned back on. A source that is off shows as unavailable in the window's Sources filter.
+- **Privacy:** whether to remember OpenGroup users between sessions (on by default; turning it off removes the saved list), and **Forget all** to drop every known user now.
 
 ## Installation
 

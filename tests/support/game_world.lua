@@ -2,6 +2,7 @@
 -- addon-message network that routes whispers and guild/party broadcasts between clients.
 local loader = require("support.addon_loader")
 local FakeUI = require("support.fake_ui")
+local FakeSettings = require("support.fake_settings")
 
 local GameWorld = {}
 
@@ -249,6 +250,7 @@ function GameWorld.new()
                 end,
             },
         })
+        client.settings = FakeSettings.install(globals)
         for key, value in pairs(options.globals or {}) do
             globals[key] = value
         end

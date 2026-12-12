@@ -25,7 +25,17 @@ files["PartyForge/UI/BrowserWindow.lua"] = {
     },
 }
 
+files["PartyForge/UI/OptionsPage.lua"] = {
+    read_globals = {
+        "Settings",
+        "CreateSettingsListSectionHeaderInitializer",
+        "CreateSettingsButtonInitializer",
+        "MinimalSliderWithSteppersMixin",
+    },
+}
+
 files["PartyForge/UI/Browser.lua"] = {
+    read_globals = { "StaticPopup_ShowCustomGenericConfirmation" },
     globals = {
         "SLASH_PARTYFORGE1",
         "SLASH_PARTYFORGE2",

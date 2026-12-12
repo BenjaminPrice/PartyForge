@@ -87,6 +87,14 @@ function Methods:drop(key)
     self.held[key] = nil
 end
 
+-- Removes every listing this source put in the store.
+function Methods:clear()
+    for key in pairs(self.held) do
+        self:drop(key)
+    end
+    self.pending = {}
+end
+
 function Methods:accept(listing, reporter, digestKind)
     local current = self.deps.store:get(listing.key)
     if current and current.trust.hops == 0 then

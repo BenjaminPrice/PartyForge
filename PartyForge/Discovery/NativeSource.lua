@@ -49,9 +49,14 @@ function NativeSource.normalize(result, searchedAt)
     if solo and leader.lfgRoles then
         roles = { tank = leader.lfgRoles.tank, healer = leader.lfgRoles.healer, damage = leader.lfgRoles.dps }
     end
+    -- A solo player's roles are the ones they queued for; the game's assignedRole is only a default.
     local members = {}
     for index, member in ipairs(result.members) do
-        members[index] = { classFile = member.classFile, level = member.level, assignedRole = member.assignedRole }
+        members[index] = {
+            classFile = member.classFile,
+            level = member.level,
+            assignedRole = not solo and member.assignedRole or nil,
+        }
     end
     local activities = {}
     for index, id in ipairs(result.activityIDs) do
@@ -135,6 +140,12 @@ function Methods:expire()
         self.deps.store:removeSource(NativeSource.SOURCE)
         self.searchedAt = nil
     end
+end
+
+-- Removes every Group Finder result, as if no search had been made.
+function Methods:clear()
+    self.deps.store:removeSource(NativeSource.SOURCE)
+    self.searchedAt = nil
 end
 
 function Methods:status()

@@ -24,6 +24,13 @@ local native
 local chat
 local relays
 local ownPost
+local preferences
+local playerFaction
+local sendQueue
+local peerStore
+local active = {}
+local started = false
+local onStart = {}
 local shardSeenInChat
 local tokenCounter = 0
 local failures = { count = 0 }
@@ -54,6 +61,20 @@ local function savedPeers(faction)
         peers[faction] = {}
     end
     return peers[faction]
+end
+
+-- The known users' table: the saved one while the player wants them remembered, otherwise one that
+-- lasts only for the session. Turning remembering off removes every saved list.
+local function peerTable(faction)
+    if preferences:remembersPeers() then
+        return savedPeers(faction)
+    end
+    PartyForgeDB.peers = nil
+    return {}
+end
+
+local function isOn(source)
+    return preferences ~= nil and preferences:isOn(source)
 end
 
 local function sendWhisper(target, message)
@@ -131,7 +152,10 @@ local function rebuildCatalog()
     catalog = ns.Catalog.new(ns.ActivitySource.read(reader))
 end
 
+local applyPreferences
+
 local function start()
+    preferences = ns.Preferences.new(savedSection("settings"))
     guarded(rebuildCatalog)
     local me = Player.unitName(reader, "player")
     local function isMe(name)
@@ -147,11 +171,13 @@ local function start()
         return ns.Social.isIgnored(reader, Player.short(name))
     end
     local faction = Player.faction(reader) or "Unknown"
+    playerFaction = faction
 
     local queue = ns.SendQueue.new({
         clock = clock,
         send = sendWhisper,
     })
+    sendQueue = queue
     discovery = ns.DiscoveryStore.new({
         now = now,
         catalog = function()
@@ -179,6 +205,7 @@ local function start()
         end,
     })
     relays = ns.RelaySource.new({ store = discovery, now = now, isMe = isMe, isIgnored = isIgnored })
+    peerStore = ns.OpenGroupPeers.new(peerTable(faction), { now = now, short = Player.short, isMe = isMe })
     ownPost = function(author)
         return isMe(author) or isIgnored(author)
     end
@@ -193,7 +220,7 @@ local function start()
         clock = clock,
         queue = queue,
         budget = ns.InboundBudget.new({ clock = clock }),
-        peers = ns.OpenGroupPeers.new(savedPeers(faction), { now = now, short = Player.short, isMe = isMe }),
+        peers = peerStore,
         broadcast = broadcast,
         shard = function()
             return ns.Shard.read(reader, shardSeenInChat)
@@ -216,8 +243,24 @@ local function start()
         random = math.random,
         listings = listings,
         passive = reader:call("C_AddOns", "IsAddOnLoaded", Boot.OPENGROUP_ADDON).value == true,
-        digests = relays,
+        digests = {
+            onFinderDigest = function(_, reporter, data)
+                if isOn("relay") then
+                    relays:onFinderDigest(reporter, data)
+                end
+            end,
+            onChatDigest = function(_, reporter, data)
+                if isOn("relay") then
+                    relays:onChatDigest(reporter, data)
+                end
+            end,
+        },
     })
+    node:setEnabled(isOn("opengroup"))
+    for _, source in ipairs(ns.Preferences.SOURCES) do
+        active[source] = isOn(source)
+    end
+    preferences:subscribe(applyPreferences)
 
     registerPrefix()
     addSystemFilter()
@@ -242,6 +285,59 @@ local function start()
         end)
     end)
     refreshShardSoon()
+end
+
+local function stopSource(source)
+    if source == "native" then
+        native:clear()
+    elseif source == "chat" then
+        chat:clear()
+    elseif source == "relay" then
+        relays:clear()
+    elseif source == "opengroup" then
+        node:setEnabled(false)
+        sendQueue:clear()
+        listings:clear()
+        discovery:removeSource(ns.OpenGroupSource.SOURCE)
+    end
+end
+
+local function startSource(source)
+    if source == "opengroup" then
+        node:setEnabled(true)
+        guarded(node.greetKnownPeers, node)
+        refreshShardSoon()
+    end
+end
+
+local function applySources()
+    for _, source in ipairs(ns.Preferences.SOURCES) do
+        local on = isOn(source)
+        if on ~= active[source] then
+            active[source] = on
+            if on then
+                startSource(source)
+            else
+                stopSource(source)
+            end
+        end
+    end
+end
+
+local function applyRememberPeers()
+    if preferences:remembersPeers() then
+        savedSection("peers")[playerFaction] = peerStore:table()
+    else
+        PartyForgeDB.peers = nil
+    end
+end
+
+applyPreferences = function(key)
+    if key == "sources" then
+        guarded(applySources)
+    elseif key == "rememberPeers" then
+        guarded(applyRememberPeers)
+    end
 end
 
 local function onChannelMessage(event, ...)
@@ -275,11 +371,13 @@ function handlers.GROUP_ROSTER_UPDATE()
 end
 
 function handlers.LFG_LIST_SEARCH_RESULTS_RECEIVED()
-    guarded(native.onResults, native)
+    if isOn("native") then
+        guarded(native.onResults, native)
+    end
 end
 
 function handlers.LFG_LIST_SEARCH_RESULT_UPDATED(id)
-    if readable(id) then
+    if readable(id) and isOn("native") then
         guarded(native.onUpdated, native, id)
     end
 end
@@ -318,7 +416,7 @@ local function onGroupPost(text, author, channelName, channelBaseName, guid)
         return
     end
     guarded(node.noteChatAuthor, node, author)
-    if type(author) == "string" and author ~= "" and not ownPost(author) then
+    if isOn("chat") and type(author) == "string" and author ~= "" and not ownPost(author) then
         guarded(chat.observe, chat, {
             text = text,
             author = author,
@@ -376,6 +474,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
             end
         end
         frame:UnregisterEvent("PLAYER_LOGIN")
+        started = true
+        for _, fn in ipairs(onStart) do
+            guarded(fn)
+        end
+        onStart = {}
     elseif node and handlers[event] then
         handlers[event](...)
     end
@@ -411,12 +514,42 @@ function Boot.discoverySources()
     if not discovery then
         return nil
     end
-    return {
+    local sources = {
         native = native:status(),
         opengroup = { count = discovery:countSource(ns.OpenGroupSource.SOURCE) },
         chat = chat:status(),
         relay = relays:status(),
     }
+    for name, status in pairs(sources) do
+        status.off = not isOn(name)
+    end
+    return sources
+end
+
+-- Runs fn once PartyForge has started after login (straight away if it already has).
+function Boot.whenStarted(fn)
+    if started then
+        guarded(fn)
+    else
+        onStart[#onStart + 1] = fn
+    end
+end
+
+-- The player's settings; nil before login.
+function Boot.preferences()
+    return preferences
+end
+
+-- How many OpenGroup users PartyForge knows; nil before login.
+function Boot.knownPeerCount()
+    return peerStore and peerStore:count()
+end
+
+-- Forgets every known OpenGroup user, saved or not. PartyForge learns them again as they are heard.
+function Boot.forgetPeers()
+    if peerStore then
+        peerStore:clear()
+    end
 end
 
 -- What a public chat line would become as a listing, read with the current catalog and level.

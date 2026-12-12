@@ -30,6 +30,11 @@ function Methods:get(leader)
     return self.items[leader]
 end
 
+-- Forgets every listing without announcing removals.
+function Methods:clear()
+    self.items, self.directAt, self.verifyAt = {}, {}, {}
+end
+
 function Methods:count()
     local total = 0
     for _ in pairs(self.items) do

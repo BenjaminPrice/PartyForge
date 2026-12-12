@@ -1,16 +1,24 @@
 local _, ns = ...
 
--- Connects the browser window to the game: /pf and /partyforge, the key binding, saved window state,
--- and the player-initiated actions (Group Finder search, whisper, invite).
+-- Connects the browser window and the Options page to the game: /pf and /partyforge, the key binding,
+-- saved window state, settings, and the player-initiated actions (Group Finder search, whisper, invite).
 local Browser = {}
 ns.Browser = Browser
 
 local Player = ns.Player
 local reader = ns.Access.new(_G)
 
+local function preferences()
+    return ns.Boot.preferences()
+end
+
 local skin = ns.Skin.new({
     global = function(name)
         return _G[name]
+    end,
+    look = function()
+        local current = preferences()
+        return current and current:sessionLook() or ns.Preferences.DEFAULT_LOOK
     end,
 })
 skin:registerEllesmere()
@@ -24,6 +32,10 @@ local function inInstance()
 end
 
 local function canSearch()
+    local current = preferences()
+    if current and not current:isOn("native") then
+        return false, "Group Finder results are turned off in PartyForge settings."
+    end
     if inCombat() then
         return false, "You can search again after combat."
     end
@@ -47,6 +59,10 @@ local function className(classFile)
     local name = type(names) == "table" and names[classFile]
     return type(name) == "string" and name or nil
 end
+
+local ORIGIN_SOURCES = { native = "native", opengroup = "opengroup", chat = "chat", shard = "relay" }
+
+local options
 
 local window = ns.BrowserWindow.new({
     store = function()
@@ -75,6 +91,17 @@ local window = ns.BrowserWindow.new({
         return ns.Boot.saved("browser")
     end,
     skin = skin,
+    scale = function()
+        local current = preferences()
+        return current and current:scale() or ns.Preferences.DEFAULT_SCALE
+    end,
+    sourceOn = function(origin)
+        local current = preferences()
+        return current == nil or current:isOn(ORIGIN_SOURCES[origin])
+    end,
+    openSettings = function()
+        options:open()
+    end,
     canSearch = canSearch,
     search = function(categoryID)
         reader:call("C_LFGList", "Search", categoryID, 0, 0)
@@ -86,6 +113,55 @@ local window = ns.BrowserWindow.new({
         reader:call("C_PartyInfo", "InviteUnit", name)
     end,
 })
+
+local function reload()
+    local reloadUI = reader:lookup("C_UI", "Reload") or reader:lookup(nil, "ReloadUI")
+    if reloadUI then
+        reloadUI()
+    end
+end
+
+local function confirm(request)
+    StaticPopup_ShowCustomGenericConfirmation({
+        text = request.text,
+        acceptText = request.acceptText,
+        cancelText = request.cancelText,
+        callback = request.onAccept,
+    })
+end
+
+options = ns.OptionsPage.new({
+    preferences = preferences,
+    looks = function()
+        return skin:availableLooks()
+    end,
+    resetWindow = function()
+        window:resetPlacement()
+    end,
+    knownPeerCount = function()
+        return ns.Boot.knownPeerCount() or 0
+    end,
+    forgetPeers = function()
+        ns.Boot.forgetPeers()
+    end,
+    confirm = confirm,
+    reload = reload,
+})
+
+ns.Boot.whenStarted(function()
+    options:register()
+    preferences():subscribe(function(key)
+        if key == "scale" then
+            window:applyScale()
+        elseif key == "sources" then
+            window:refresh()
+        end
+    end)
+end)
+
+function Browser.openSettings()
+    options:open()
+end
 
 function Browser.toggle()
     if not ns.Boot.discovery() then
@@ -106,6 +182,10 @@ local function command(input)
     local word = type(input) == "string" and input:lower():match("^%s*(%S*)") or ""
     if word == "reset" then
         window:resetPlacement()
+        return
+    end
+    if word == "settings" or word == "options" then
+        options:open()
         return
     end
     Browser.toggle()

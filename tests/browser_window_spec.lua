@@ -97,6 +97,22 @@ local function dropdowns(client)
     return { activity = list[1], role = list[2], sources = list[3], category = list[4], sort = list[5] }
 end
 
+-- Whether a texture on parent is filled with color.
+local function hasColor(client, parent, color)
+    for _, widget in ipairs(client.ui.created) do
+        if widget.parent == parent and widget.kind == "Texture" and widget.color then
+            local same = true
+            for index = 1, 4 do
+                same = same and widget.color[index] == color[index]
+            end
+            if same then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function fontTexts(client)
     local texts = {}
     for _, widget in ipairs(client.ui.created) do
@@ -123,6 +139,11 @@ describe("Browser window", function()
         assert.are.equal("PartyForge", frame.title)
         assert.is_true(frame.portraitHidden)
         assert.are.same({ "PartyForgeBrowserFrame" }, client.globals.UISpecialFrames)
+        assert.are.same({}, client.ui.all("UICheckButtonTemplate"))
+        assert.are.same(
+            { { "TOPLEFT", frame, "TOPLEFT", 12, -60 } },
+            client.ui.all("WowStyle1DropdownTemplate")[5].points
+        )
         client.api().UI.toggle()
         assert.is_false(frame:IsShown())
         slash(client, "  ")
@@ -221,6 +242,46 @@ describe("Browser window", function()
         assert.are.same({}, client.ui.invites)
         card.whisper:fire("OnEnter")
         assert.are.equal("This is you.", client.ui.tooltip[1])
+    end)
+
+    it("shows the roles a solo Group Finder player queued for, not member counts", function()
+        local client = login()
+        slash(client)
+        client.ns.Boot.discovery():put({
+            key = "native:5",
+            source = "native",
+            owner = { name = "Manek Mabak", classFile = "PRIEST", level = 19 },
+            kind = "player",
+            activities = { 811 },
+            size = 1,
+            roles = { tank = false, healer = true, damage = true },
+            members = { { classFile = "PRIEST", level = 19 } },
+            title = { status = "unavailable" },
+            note = { status = "empty" },
+            where = { zone = "Undercity" },
+            freshness = { sentAt = 1000, expiresAt = 1300 },
+            trust = { confirmed = true, hops = 0 },
+            reachability = { contact = "whisper", structuredRequest = false },
+        })
+        client.world.advance(1)
+
+        local card = cards(client)[1]
+        assert.are.equal(
+            "|cff9d9d9dPlays |r|A:groupfinder-icon-role-large-heal:18:18|a |A:groupfinder-icon-role-large-dps:18:18|a",
+            card.roles.text
+        )
+        card:fire("OnEnter")
+        local joined = table.concat(client.ui.tooltip, "\n")
+        assert.is_truthy(
+            joined:find(
+                "|cffffd100Queued as:|r |A:groupfinder-icon-role-large-heal:14:14|a Healer, "
+                    .. "|A:groupfinder-icon-role-large-dps:14:14|a Damage",
+                1,
+                true
+            )
+        )
+        assert.is_nil(joined:find("Members:", 1, true))
+        assert.are.equal("Priest | 19", client.ui.tooltip[2])
     end)
 
     it("invites a player looking for a group, only when clicked", function()
@@ -429,7 +490,69 @@ describe("Browser window skins", function()
         assert.are.equal(1, calls.HandleEditBox)
         assert.are.equal(5, calls.HandleDropDownBox)
         assert.are.equal(4, calls.HandleButton)
-        assert.are.same({ suite = "ElvUI" }, client.api().UI.skin())
+        assert.are.same({ look = "auto", suite = "ElvUI" }, client.api().UI.skin())
+    end)
+
+    it("draws the PartyForge look over the game's template art", function()
+        local client = login({ savedVariables = { schema = 1, settings = { look = "partyforge" } } })
+        slash(client)
+        say(client, "LFM BRD need heals", "Lead Er")
+        client.world.advance(1)
+        local Look = client.ns.ForgeLook
+
+        local frame = window(client)
+        assert.is_false(frame.NineSlice:IsShown())
+        assert.is_false(frame.Bg:IsShown())
+        assert.is_false(frame.Inset.NineSlice:IsShown())
+        local search = button(client, "Search")
+        assert.is_false(search.Left:IsShown())
+        assert.is_true(hasColor(client, search, Look.ACCENT))
+        assert.is_false(client.ui.find("SearchBoxTemplate").Middle:IsShown())
+        assert.is_false(dropdowns(client).role.Background:IsShown())
+        local reset = button(client, "Reset")
+        reset:fire("OnEnter")
+        assert.is_false(hasColor(client, reset, Look.CONTROL_EDGE))
+        reset:fire("OnLeave")
+        assert.is_true(hasColor(client, reset, Look.CONTROL_EDGE))
+
+        local card = cards(client)[1]
+        card:fire("OnEnter")
+        assert.are.same(Look.PALETTE.cardHover, card.edges[1].color)
+        card:fire("OnLeave")
+        assert.are.same(Look.PALETTE.cardBorder, card.edges[1].color)
+        assert.are.equal("|cffffcf99Groups - 1|r", headers(client)[1])
+        assert.is_true(hasColor(client, entries(client)[1], Look.PALETTE.headerAccent))
+        assert.is_false(hasColor(client, cards(client)[1], Look.PALETTE.headerAccent))
+        assert.are.same({ look = "partyforge", suite = "PartyForge" }, client.api().UI.skin())
+    end)
+
+    it("keeps the game's look and colours with the Forever look, even with a suite loaded", function()
+        local calls = 0
+        local engine = {
+            Initialized = true,
+            GetModule = function()
+                return setmetatable({}, {
+                    __index = function()
+                        return function()
+                            calls = calls + 1
+                        end
+                    end,
+                })
+            end,
+        }
+        local client = login({
+            globals = { ElvUI = { engine } },
+            savedVariables = { schema = 1, settings = { look = "forever" } },
+        })
+        slash(client)
+        say(client, "LFM BRD need heals", "Lead Er")
+        client.world.advance(1)
+
+        assert.are.equal(0, calls)
+        assert.is_true(window(client).NineSlice:IsShown())
+        assert.are.equal("Groups - 1", headers(client)[1])
+        assert.are.same(client.ns.BrowserWindow.COLORS.cardBorder, cards(client)[1].edges[1].color)
+        assert.are.same({ look = "forever", suite = "Forever" }, client.api().UI.skin())
     end)
 
     it("registers with EllesmereUI and uses it once it calls back", function()
@@ -451,6 +574,6 @@ describe("Browser window skins", function()
         slash(client)
 
         assert.are.equal(1, shells)
-        assert.are.same({ suite = "EllesmereUI" }, client.api().UI.skin())
+        assert.are.same({ look = "auto", suite = "EllesmereUI" }, client.api().UI.skin())
     end)
 end)

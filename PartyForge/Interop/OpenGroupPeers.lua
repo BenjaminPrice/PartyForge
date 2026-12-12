@@ -73,6 +73,19 @@ function Methods:isLive(name)
     return self.saved[name] ~= nil and not (since and self.deps.now() - since < Peers.OFFLINE_SECONDS)
 end
 
+-- Forgets every known user, here and in the saved table.
+function Methods:clear()
+    for name in pairs(self.saved) do
+        self.saved[name] = nil
+    end
+    self.offline = {}
+end
+
+-- The table holding the known users; PartyForgeDB keeps it only while the player wants them remembered.
+function Methods:table()
+    return self.saved
+end
+
 function Methods:count()
     local total = 0
     for _ in pairs(self.saved) do
