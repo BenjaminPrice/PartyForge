@@ -429,6 +429,8 @@ describe("Browser window with settings", function()
         gear:fire("OnEnter")
 
         assert.are.equal(frame, gear.parent)
+        assert.are.equal(510, gear:GetFrameLevel())
+        assert.is_true(gear:GetFrameLevel() > frame.NineSlice:GetFrameLevel())
         assert.are.same({ page(ji).id }, ji.settings.opened)
         assert.are.equal("PartyForge settings", ji.ui.tooltip[1])
     end)

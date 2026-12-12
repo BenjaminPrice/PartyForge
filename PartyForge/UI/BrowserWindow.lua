@@ -742,10 +742,12 @@ function Methods:build()
     end)
 end
 
+-- Shares the close button's frame level so the template's title bar art never covers it.
 function Methods:buildSettingsButton()
     local gear = CreateFrame("Button", nil, self.frame)
     gear:SetSize(Window.SETTINGS_SIZE, Window.SETTINGS_SIZE)
     gear:SetPoint("RIGHT", self.frame.CloseButton, "LEFT", -2, 0)
+    gear:SetFrameLevel(self.frame.CloseButton:GetFrameLevel())
     gear:SetNormalAtlas(Window.SETTINGS_ICON)
     gear:SetHighlightAtlas(Window.SETTINGS_ICON, "ADD")
     gear:SetScript("OnClick", function()

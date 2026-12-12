@@ -174,6 +174,14 @@ function Widget:SetColorTexture(...)
     self.color = { ... }
 end
 
+function Widget:SetFrameLevel(level)
+    self.frameLevel = level
+end
+
+function Widget:GetFrameLevel()
+    return self.frameLevel or (self.parent and self.parent.GetFrameLevel and self.parent:GetFrameLevel() + 1) or 1
+end
+
 function Widget:SetScale(scale)
     self.scale = scale
 end
@@ -276,7 +284,9 @@ local TEMPLATE_PARTS = {
         textures(widget, { "NineSlice", "Bg", "TopTileStreaks" })
         widget.Inset = newWidget(ui, "Frame", nil, widget, "InsetFrameTemplate")
         textures(widget.Inset, { "NineSlice", "Bg" })
+        widget.NineSlice.frameLevel = 500
         widget.CloseButton = newWidget(ui, "Button", nil, widget, "UIPanelCloseButton")
+        widget.CloseButton.frameLevel = 510
     end,
     UICheckButtonTemplate = function(_, widget)
         widget.Text = widget:CreateFontString()
