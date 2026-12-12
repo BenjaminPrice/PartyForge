@@ -10,6 +10,31 @@ files["PartyForge/Core/Boot.lua"] = {
     globals = { "PartyForgeDB" },
 }
 
+files["PartyForge/UI/BrowserWindow.lua"] = {
+    read_globals = {
+        "UIParent",
+        "UISpecialFrames",
+        "GameTooltip",
+        "CreateAtlasMarkup",
+        "RAID_CLASS_COLORS",
+        "CreateScrollBoxListLinearView",
+        "ScrollUtil",
+        "ButtonFrameTemplate_HidePortrait",
+        "CreateDataProvider",
+        "ScrollBoxConstants",
+    },
+}
+
+files["PartyForge/UI/Browser.lua"] = {
+    globals = {
+        "SLASH_PARTYFORGE1",
+        "SLASH_PARTYFORGE2",
+        "SlashCmdList",
+        "BINDING_HEADER_PARTYFORGE",
+        "BINDING_NAME_PARTYFORGE_TOGGLE",
+    },
+}
+
 files["PartyForge/Core/PublicApi.lua"] = {
     globals = { "PartyForge" },
 }

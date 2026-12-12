@@ -33,6 +33,7 @@ function loader.partyForgeGlobals(overrides)
             end,
         },
         CreateFrame = inertFrame,
+        SlashCmdList = {},
     }
     for key, value in pairs(overrides or {}) do
         globals[key] = value

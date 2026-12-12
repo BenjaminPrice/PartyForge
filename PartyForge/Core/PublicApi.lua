@@ -42,6 +42,13 @@ PartyForge = {
         -- { kind, activities, roles, size, levelMin, levelMax, text, guessed } or nil.
         parsePost = ns.Boot.parsePost,
     },
+    -- The browser window; the key binding calls toggle.
+    UI = {
+        toggle = ns.Browser.toggle,
+        isShown = ns.Browser.isShown,
+        -- { suite = "EllesmereUI"|"ElvUI"|"default", lastError }
+        skin = ns.Browser.skinStatus,
+    },
     OpenGroup = {
         -- Snapshot copy of the OpenGroup node; nil before login.
         status = ns.Boot.status,

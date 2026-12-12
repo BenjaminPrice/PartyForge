@@ -1,6 +1,6 @@
 # PartyForge
 
-A Dungeon Finder and Party Finder addon for WoW Forever. It is in early development and has no user-facing features yet.
+A Dungeon Finder and Party Finder addon for WoW Forever. It is in early development; so far it has a window for browsing groups and players looking for groups.
 
 ## OpenGroup network
 
@@ -37,6 +37,18 @@ Group posts in chat are read with the same rules OpenGroup uses: whether the aut
 Reports from other shards are second-hand and marked with the shard and the OpenGroup user who reported them. A reporter's next digest replaces what it reported before; Group Finder groups leave after 5 minutes and chat posts after 10, counted from when the reporter saw them. A relayed chat post never replaces one you saw yourself, and a post you see yourself replaces a relayed one.
 
 Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(key)`, `revision()`, `sources()`, and `parsePost(text)` to see what a chat line would become). Filters cover kind, activity, source, role and level. Listings included only because a role or level range is unknown are flagged as uncertain.
+
+## Browser window
+
+`/pf` or `/partyforge` opens and closes the window; the key binding "Toggle PartyForge" (under AddOns in Key Bindings, unbound by default) does the same, and Escape closes it. `/pf reset` puts it back in the middle of the screen at its default size. It can be moved and resized, and remembers where it was and the filters you chose.
+
+- **Top bar:** words to find in names, activities, titles and notes; activities (by category, or the dungeons and raids that suit your level); a role; sources (Group Finder, OpenGroup, chat, other shards); Reset; and a Search button that runs the game's Group Finder search in the chosen category when you click it (off in combat and inside instances). Below it: listings that fit your level, and the sort order.
+- **Cards:** groups and players under their own headers, which collapse with a click. Each card shows the name in class colour and level, activity, the title or first line of the note, roles (counts of members by role, or the roles needed or played), group size, coloured source badges ("GF", "OG", "Chat", "Shard N") and age. A group seen from several sources shows once with every badge; what you saw yourself is preferred over reports. Anything guessed from chat wording is marked. Listings whose role or level range is unknown stay in the list.
+- **Hover:** details appear beside the window: members, title, every distinct message from its sources, activities with level ranges, the leader's zone, and where and when each source saw it. Nothing is shown for a listing without a message.
+- **Whisper** opens the chat box with an editable message to the leader; nothing is sent until you press Enter. **Invite** is offered only for players looking for a group. Both are off for your own listings.
+- **Status line:** each source's state.
+
+With ElvUI or EllesmereUI the window takes their look through their skinning support (EllesmereUI's per-addon skin setting applies); without them it uses the game's default look. If a UI suite raises an error, PartyForge stops using it for the session. Addons can call `PartyForge.UI.toggle()`, `isShown()` and `skin()`.
 
 ## Installation
 

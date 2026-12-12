@@ -100,7 +100,14 @@ function Catalog.new(source)
     for _, category in ipairs(source.categories or {}) do
         categories[category.id] = category
     end
-    local catalog = setmetatable({ items = {}, aliasIndex = {} }, Methods)
+    local catalog = setmetatable({ items = {}, aliasIndex = {}, categoryList = {} }, Methods)
+    for _, category in ipairs(source.categories or {}) do
+        catalog.categoryList[#catalog.categoryList + 1] = {
+            id = category.id,
+            name = category.name or ("Category " .. tostring(category.id)),
+            kind = kindOf(category),
+        }
+    end
     for _, info in ipairs(source.activities or {}) do
         local category = categories[info.categoryID] or { id = info.categoryID }
         local shortName = info.shortName ~= "" and info.shortName or info.fullName
@@ -172,6 +179,11 @@ function Methods:list(kind)
         return a.name < b.name
     end)
     return out
+end
+
+-- The client's categories in the order it lists them: { id, name, kind }.
+function Methods:categories()
+    return copy(self.categoryList)
 end
 
 function Methods:name(id)

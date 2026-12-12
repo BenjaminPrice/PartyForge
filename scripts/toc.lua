@@ -26,6 +26,11 @@ function toc.packageFiles(addonName)
     for _, file in ipairs(manifest.files) do
         files[#files + 1] = addonName .. "/" .. file
     end
+    local bindings = io.open(addonName .. "/Bindings.xml", "r")
+    if bindings then
+        bindings:close()
+        files[#files + 1] = addonName .. "/Bindings.xml"
+    end
     return files
 end
 

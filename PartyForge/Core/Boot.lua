@@ -37,14 +37,23 @@ local function readable(...)
     return true
 end
 
+-- A table kept in PartyForgeDB between sessions; a database from another schema starts over.
+local function savedSection(name)
+    if type(PartyForgeDB) ~= "table" or PartyForgeDB.schema ~= Boot.SCHEMA then
+        PartyForgeDB = { schema = Boot.SCHEMA }
+    end
+    if type(PartyForgeDB[name]) ~= "table" then
+        PartyForgeDB[name] = {}
+    end
+    return PartyForgeDB[name]
+end
+
 local function savedPeers(faction)
-    if type(PartyForgeDB) ~= "table" or PartyForgeDB.schema ~= Boot.SCHEMA or type(PartyForgeDB.peers) ~= "table" then
-        PartyForgeDB = { schema = Boot.SCHEMA, peers = {} }
+    local peers = savedSection("peers")
+    if type(peers[faction]) ~= "table" then
+        peers[faction] = {}
     end
-    if type(PartyForgeDB.peers[faction]) ~= "table" then
-        PartyForgeDB.peers[faction] = {}
-    end
-    return PartyForgeDB.peers[faction]
+    return peers[faction]
 end
 
 local function sendWhisper(target, message)
@@ -380,6 +389,11 @@ function Boot.status()
     local status = node:status()
     status.failures = { count = failures.count, last = failures.last }
     return status
+end
+
+-- The saved table for one part of PartyForge, such as "browser".
+function Boot.saved(name)
+    return savedSection(name)
 end
 
 -- The activity catalog; empty before login.
