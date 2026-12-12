@@ -48,7 +48,16 @@ Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(k
 - **Whisper** opens the chat box with an editable message to the leader; nothing is sent until you press Enter. **Invite** is offered only for players looking for a group. Both are off for your own listings.
 - **Status line:** each source's state.
 
-With ElvUI or EllesmereUI the window takes their look through their skinning support (EllesmereUI's per-addon skin setting applies); without them it uses the game's default look. If a UI suite raises an error, PartyForge stops using it for the session. Addons can call `PartyForge.UI.toggle()`, `isShown()` and `skin()`.
+The gear button on the window opens PartyForge's settings. Addons can call `PartyForge.UI.toggle()`, `isShown()`, `openSettings()` and `skin()`.
+
+## Settings
+
+PartyForge's settings are under Options > AddOns > PartyForge, also opened by the gear button on the window or `/pf settings`. The Options window's Defaults button restores them all.
+
+- **Look:** Automatic (EllesmereUI if it is loaded, otherwise ElvUI, otherwise the game's look), Forever (the game's own look), PartyForge (flat charcoal panels with an ember accent, drawn with the game's fonts and icons), EllesmereUI or ElvUI (listed only while that suite is loaded). EllesmereUI's per-addon skin setting still applies. A new look takes effect after a reload, which PartyForge offers to do. If a look raises an error, PartyForge stops using it for the session and falls back to the game's look.
+- **Window scale** (70–130%) and **Reset** for the window's position and size.
+- **Sources:** Group Finder results, the OpenGroup network, group posts in public chat, and groups from other shards (which arrive through the OpenGroup network). Turning one off removes its listings straight away. With the OpenGroup network off, PartyForge sends nothing to anyone, passes nothing on and ignores OpenGroup messages until it is turned back on. A source that is off shows as unavailable in the window's Sources filter.
+- **Privacy:** whether to remember OpenGroup users between sessions (on by default; turning it off removes the saved list), and **Forget all** to drop every known user now.
 
 ## Installation
 

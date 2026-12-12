@@ -14,7 +14,7 @@ PartyForge itself takes part in the OpenGroup network, so OpenGroup users can fi
 
 Tests are saved in `WTF/Account/<account>/SavedVariables/PartyForge_Diagnostics.lua` when you log out or `/reload`. They include the client build, test results, timings, and the character names of testers involved in pings, invites and ready checks. Group browser captures record which fields were readable and the length of listing notes, not player names or note text. OpenGroup observation records only message types and sizes, and OpenGroup network snapshots record counts, shards, levels and versions, not the names of OpenGroup users; for listings they record shard, activity, size, hops, age and the length of the title and note, not the leader or the text. Chat messages are never recorded.
 
-PartyForge keeps the OpenGroup and PartyForge users it has heard from (name, shard, level, version, last seen; up to a week) in `SavedVariables/PartyForge.lua` so it can reconnect next time.
+PartyForge keeps the OpenGroup and PartyForge users it has heard from (name, shard, level, version, last seen; up to a week) in `SavedVariables/PartyForge.lua` so it can reconnect next time, unless you turn that off in its settings. The same file keeps your PartyForge settings.
 
 ## Tests
 
@@ -35,6 +35,7 @@ Do these with at least one other tester. Use a partner on a different shard or s
 7. **Game catalog:** open the game's Group Finder once, close it, then `/pfdiag catalog`. It records the dungeon list, group sizes, level ranges, classes and roles the game reports (no player names). If it says 0 activities, open the Group Finder and run it again.
 8. **Group browser (optional):** search in the group browser, wait a few seconds, then `/pfdiag native snapshot`. If you are inside a dungeon, do it again there.
 9. **Browser window:** `/pf` opens PartyForge's window. Check it lists groups from chat and, after you click its Search button, from the game's Group Finder, as cards under Groups and Players headers. Hover a card and check its details appear beside the window. Click Whisper on a card and check the chat box opens with a message to the leader without sending it. Collapse a header, try the filters and sort, resize and move the window, `/reload` and reopen it. Note anything that looks wrong, overlaps or shows a Lua error, with the UI suite you use (default, ElvUI or EllesmereUI).
-10. `/reload` and send the SavedVariables file above to the organiser.
+10. **Settings:** click the gear on PartyForge's window (or `/pf settings`) and check the PartyForge page opens in Options > AddOns. Change Look to PartyForge, accept the reload, and check the window's new look; then try Forever and, if you use one, your UI suite. Move the Window scale slider and click Reset. Turn chat posts off and on, then OpenGroup network off and on, and check the window's Sources filter and status line follow. Try opening the page during combat. Note any Lua error or "action blocked" message.
+11. `/reload` and send the SavedVariables file above to the organiser.
 
 `/pfdiag status` shows how many entries are stored (up to 200).

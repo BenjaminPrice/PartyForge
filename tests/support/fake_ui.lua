@@ -164,11 +164,30 @@ for _, method in ipairs({
     "SetJustifyH",
     "SetJustifyV",
     "SetWordWrap",
-    "SetColorTexture",
     "SetScrollChild",
     "SetHeightToFit",
 }) do
     Widget[method] = function() end
+end
+
+function Widget:SetColorTexture(...)
+    self.color = { ... }
+end
+
+function Widget:SetScale(scale)
+    self.scale = scale
+end
+
+function Widget:SetNormalAtlas(atlas)
+    self.normalAtlas = atlas
+end
+
+function Widget:SetHighlightAtlas(atlas, blendMode)
+    self.highlightAtlas, self.highlightBlend = atlas, blendMode
+end
+
+function Widget:GetHighlightTexture()
+    return self.highlightTexture
 end
 
 function Widget:GetStringHeight()
@@ -245,13 +264,31 @@ function Widget:Click()
     self:fire("OnClick", "LeftButton")
 end
 
+local function textures(widget, keys)
+    for _, key in ipairs(keys) do
+        widget[key] = widget:CreateTexture()
+    end
+end
+
+-- The parts of the game's templates that PartyForge touches, under the same keys.
 local TEMPLATE_PARTS = {
     ButtonFrameTemplate = function(ui, widget)
+        textures(widget, { "NineSlice", "Bg", "TopTileStreaks" })
         widget.Inset = newWidget(ui, "Frame", nil, widget, "InsetFrameTemplate")
+        textures(widget.Inset, { "NineSlice", "Bg" })
         widget.CloseButton = newWidget(ui, "Button", nil, widget, "UIPanelCloseButton")
     end,
     UICheckButtonTemplate = function(_, widget)
         widget.Text = widget:CreateFontString()
+    end,
+    UIPanelButtonTemplate = function(_, widget)
+        textures(widget, { "Left", "Middle", "Right", "highlightTexture" })
+    end,
+    SearchBoxTemplate = function(_, widget)
+        textures(widget, { "Left", "Middle", "Right" })
+    end,
+    WowStyle1DropdownTemplate = function(_, widget)
+        textures(widget, { "Background" })
     end,
 }
 
@@ -276,6 +313,12 @@ local function newDescription(text, kind, isSelected, setSelected, data)
             self.entries[#self.entries + 1] = entry
             return entry
         end
+    end
+    function description.SetEnabled(_, enabled)
+        description.enabled = enabled
+    end
+    function description.SetTooltip(_, fn)
+        description.tooltip = fn
     end
     description.CreateButton = add("button")
     description.CreateCheckbox = add("checkbox")
@@ -307,7 +350,19 @@ function FakeUI.entry(root, ...)
 end
 
 function FakeUI.choose(entry)
+    assert(entry.enabled ~= false, "menu entry " .. tostring(entry.text) .. " is disabled")
     entry.setSelected(entry.data)
+end
+
+-- The tooltip lines a menu entry shows.
+function FakeUI.entryTooltip(entry)
+    local lines = {}
+    entry.tooltip({
+        SetText = function(_, text)
+            lines[#lines + 1] = text
+        end,
+    }, entry)
+    return lines
 end
 
 function FakeUI.selected(entry)

@@ -83,7 +83,11 @@ describe("PartyForge boot", function()
             local client = world.client(horde("Ji", "Unit", { savedVariables = saved }))
             world.loginAll()
 
-            assert.are.same({ schema = 1, peers = { Horde = {} } }, client.db())
+            assert.are.same(
+                { schema = 1, peers = { Horde = {} } },
+                { schema = client.db().schema, peers = client.db().peers }
+            )
+            assert.are.equal("auto", client.db().settings.look)
         end
     end)
 
@@ -390,7 +394,7 @@ describe("PartyForge boot", function()
         local ji = world.client(horde("Ji", "Unit", { lfgList = lfgList }))
         world.loginAll()
         local before = ji.api().Discovery.sources().native
-        assert.are.same({ searchedAt = nil, count = 0, paused = false, failures = 0 }, before)
+        assert.are.same({ searchedAt = nil, count = 0, paused = false, failures = 0, off = false }, before)
 
         ji.fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
         local listing = ji.api().Discovery.get("native:7")
@@ -426,7 +430,7 @@ describe("PartyForge boot", function()
         assert.are.same({ "opengroup:Na Lead" }, ji.api().Discovery.get("native:7").related)
         ji.fire("LFG_LIST_SEARCH_FAILED")
         local sources = ji.api().Discovery.sources()
-        assert.are.same({ count = 1 }, sources.opengroup)
+        assert.are.same({ count = 1, off = false }, sources.opengroup)
         assert.are.equal(1, sources.native.count)
         assert.are.equal(1, sources.native.failures)
 
@@ -462,7 +466,7 @@ describe("PartyForge boot", function()
         assert.are.equal("PRIEST", listings[1].owner.classFile)
         assert.are.equal("LookingForGroup", listings[1].where.channel)
         assert.are.equal("Blackrock Depths", listings[1].activityInfo[1].name)
-        assert.are.same({ count = 2 }, ji.api().Discovery.sources().chat)
+        assert.are.same({ count = 2, off = false }, ji.api().Discovery.sources().chat)
         assert.are.equal("group", ji.api().Discovery.parsePost("LF1M BRD heals").kind)
 
         world.advance(605)
@@ -499,8 +503,8 @@ describe("PartyForge boot", function()
         assert.are.equal(12, group.where.shard)
         assert.are.equal("Re Porter", ji.api().Discovery.get("chat:Far Poster").trust.via)
         local sources = ji.api().Discovery.sources()
-        assert.are.same({ finder = 1, chat = 1 }, sources.relay)
-        assert.are.same({ count = 1 }, sources.chat)
+        assert.are.same({ finder = 1, chat = 1, off = false }, sources.relay)
+        assert.are.same({ count = 1, off = false }, sources.chat)
         assert.are.equal(1, #ji.api().Discovery.list({ confirmedOnly = false, sources = { "relay" } }))
         assert.are.same({}, ji.api().Discovery.list({ confirmedOnly = true, sources = { "relay", "chat" } }))
 

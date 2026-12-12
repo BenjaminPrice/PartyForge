@@ -41,6 +41,10 @@ function Methods:enqueue(target, message, lane)
     return true
 end
 
+function Methods:clear()
+    self.lanes = { [SendQueue.PRIORITY] = {}, [SendQueue.SLOW] = {} }
+end
+
 function Methods:size()
     return #self.lanes[SendQueue.PRIORITY] + #self.lanes[SendQueue.SLOW]
 end

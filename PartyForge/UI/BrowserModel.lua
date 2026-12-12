@@ -674,7 +674,9 @@ function BrowserModel.statusText(sources, peerCount, now)
     end
     local native = sources.native or {}
     local finder
-    if native.paused then
+    if native.off then
+        finder = "Group Finder off"
+    elseif native.paused then
         finder = "Group Finder paused (protected data)"
     elseif native.searchedAt then
         finder =
@@ -682,13 +684,16 @@ function BrowserModel.statusText(sources, peerCount, now)
     else
         finder = "Group Finder not searched"
     end
+    local opengroup = sources.opengroup or {}
+    local network = opengroup.off and "OpenGroup off"
+        or string.format("OpenGroup %d users, %d listed", peerCount or 0, opengroup.count or 0)
+    local chat = sources.chat or {}
     local relay = sources.relay or {}
     return string.format(
-        "%s · OpenGroup %d users, %d listed · Chat %d · Other shards %d",
+        "%s · %s · %s · %s",
         finder,
-        peerCount or 0,
-        sources.opengroup and sources.opengroup.count or 0,
-        sources.chat and sources.chat.count or 0,
-        relay.finder or 0
+        network,
+        chat.off and "Chat off" or ("Chat " .. (chat.count or 0)),
+        relay.off and "Other shards off" or ("Other shards " .. (relay.finder or 0))
     )
 end

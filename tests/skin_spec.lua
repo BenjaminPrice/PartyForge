@@ -3,10 +3,13 @@ local loader = require("support.addon_loader")
 local ns = loader.load("PartyForge", loader.partyForgeGlobals())
 local Skin = ns.Skin
 
-local function skinWith(globals)
+local function skinWith(globals, look)
     return Skin.new({
         global = function(name)
             return globals[name]
+        end,
+        look = function()
+            return look or "auto"
         end,
     })
 end
@@ -65,13 +68,13 @@ local function fakeElvUI(calls, options)
 end
 
 describe("Skin", function()
-    it("leaves frames in the default look when no suite is loaded", function()
+    it("leaves frames in the game's look when no suite is loaded", function()
         local skin = skinWith({})
 
         assert.is_false(skin:registerEllesmere())
         skin:apply("window", frame())
 
-        assert.are.same({ suite = "default" }, skin:status())
+        assert.are.same({ look = "auto", suite = "Forever" }, skin:status())
     end)
 
     it("hands frames to EllesmereUI once it calls back, including frames made earlier", function()
@@ -107,7 +110,7 @@ describe("Skin", function()
 
     it("waits for ElvUI to finish loading and prefers EllesmereUI when both are there", function()
         local elvCalls, euiCalls = {}, {}
-        assert.are.equal("default", skinWith({ ElvUI = fakeElvUI(elvCalls, { initialized = false }) }):status().suite)
+        assert.are.equal("Forever", skinWith({ ElvUI = fakeElvUI(elvCalls, { initialized = false }) }):status().suite)
 
         local suite = fakeEllesmere(euiCalls)
         local skin = skinWith({ ElvUI = fakeElvUI(elvCalls), EllesmereUI = suite })
@@ -119,7 +122,7 @@ describe("Skin", function()
         assert.are.same({}, elvCalls)
     end)
 
-    it("falls back to ElvUI or the default look when EllesmereUI skinning is off", function()
+    it("falls back to ElvUI or the game's look when EllesmereUI skinning is off", function()
         local calls = {}
         local suite = fakeEllesmere(calls, { enabled = false })
         local skin = skinWith({ EllesmereUI = suite })
@@ -129,7 +132,7 @@ describe("Skin", function()
         skin:apply("button", frame())
 
         assert.are.same({}, calls)
-        assert.are.equal("default", skin:status().suite)
+        assert.are.equal("Forever", skin:status().suite)
     end)
 
     it("stops using a suite for the session after it fails", function()
@@ -144,7 +147,7 @@ describe("Skin", function()
 
         assert.are.same({}, calls)
         local status = skin:status()
-        assert.are.equal("default", status.suite)
+        assert.are.equal("Forever", status.suite)
         assert.is_truthy(status.lastError:find("^EllesmereUI: .*broken Button"))
 
         local elvCalls = {}
@@ -153,6 +156,55 @@ describe("Skin", function()
         elv:apply("window", frame())
         assert.are.same({}, elvCalls)
         assert.is_truthy(elv:status().lastError:find("^ElvUI: "))
+    end)
+
+    it("uses only the look the player chose for the session", function()
+        local elvCalls, euiCalls = {}, {}
+        local suite = fakeEllesmere(euiCalls)
+        local globals = { ElvUI = fakeElvUI(elvCalls), EllesmereUI = suite }
+        local looks = {}
+        for _, look in ipairs({ "forever", "elvui", "ellesmere", "partyforge" }) do
+            local skin = skinWith(globals, look)
+            skin:registerEllesmere()
+            suite.callback()
+            looks[look] = skin:status().suite
+        end
+        skinWith(globals, "forever"):apply("button", frame())
+        skinWith(globals, "elvui"):apply("button", frame())
+
+        assert.are.same(
+            { forever = "Forever", elvui = "ElvUI", ellesmere = "EllesmereUI", partyforge = "PartyForge" },
+            looks
+        )
+        assert.are.equal(1, #elvCalls)
+        assert.are.same({}, euiCalls)
+        assert.are.equal("Forever", skinWith({}, "elvui"):status().suite)
+        assert.are.equal("Forever", skinWith({}, "ellesmere"):status().suite)
+    end)
+
+    it("gives the PartyForge look's colours only while it is in use", function()
+        assert.are.equal(ns.ForgeLook.PALETTE, skinWith({}, "partyforge"):palette())
+        assert.is_nil(skinWith({}, "forever"):palette())
+        assert.is_nil(skinWith({}, "auto"):palette())
+    end)
+
+    it("drops the PartyForge look for the session if painting fails", function()
+        local skin = skinWith({}, "partyforge")
+
+        skin:apply("button", frame())
+
+        local status = skin:status()
+        assert.are.equal("Forever", status.suite)
+        assert.is_truthy(status.lastError:find("^PartyForge: "))
+        assert.is_nil(skin:palette())
+    end)
+
+    it("offers a suite's look only while that suite is loaded", function()
+        assert.are.same({ "auto", "forever", "partyforge" }, skinWith({}):availableLooks())
+        assert.are.same(
+            { "auto", "forever", "partyforge", "ellesmere", "elvui" },
+            skinWith({ EllesmereUI = fakeEllesmere({}), ElvUI = fakeElvUI({}) }):availableLooks()
+        )
     end)
 
     it("survives a registration that throws", function()

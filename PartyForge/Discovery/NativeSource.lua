@@ -137,6 +137,12 @@ function Methods:expire()
     end
 end
 
+-- Removes every Group Finder result, as if no search had been made.
+function Methods:clear()
+    self.deps.store:removeSource(NativeSource.SOURCE)
+    self.searchedAt = nil
+end
+
 function Methods:status()
     return {
         searchedAt = self.searchedAt,

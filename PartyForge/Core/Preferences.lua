@@ -1,0 +1,136 @@
+local _, ns = ...
+
+-- The player's PartyForge settings, kept in PartyForgeDB.settings. Anything missing or invalid reads
+-- as its default. The look in use is fixed for the session; a new choice takes effect after a reload.
+local Preferences = {
+    LOOKS = { "auto", "forever", "partyforge", "ellesmere", "elvui" },
+    LOOK_NAMES = {
+        auto = "Automatic",
+        forever = "Forever",
+        partyforge = "PartyForge",
+        ellesmere = "EllesmereUI",
+        elvui = "ElvUI",
+    },
+    SOURCES = { "native", "opengroup", "chat", "relay" },
+    SCALE_MIN = 0.7,
+    SCALE_MAX = 1.3,
+    SCALE_STEP_PERCENT = 5,
+    DEFAULT_LOOK = "auto",
+    DEFAULT_SCALE = 1,
+}
+ns.Preferences = Preferences
+
+local Methods = {}
+Methods.__index = Methods
+
+local function isLook(value)
+    for _, look in ipairs(Preferences.LOOKS) do
+        if look == value then
+            return true
+        end
+    end
+    return false
+end
+
+local function roundedScale(value)
+    if type(value) ~= "number" or value ~= value then
+        return nil
+    end
+    local clamped = math.max(Preferences.SCALE_MIN, math.min(Preferences.SCALE_MAX, value))
+    local step = Preferences.SCALE_STEP_PERCENT
+    return math.floor(clamped * 100 / step + 0.5) * step / 100
+end
+
+-- saved: the table kept between sessions; it is corrected in place.
+function Preferences.new(saved)
+    if not isLook(saved.look) then
+        saved.look = Preferences.DEFAULT_LOOK
+    end
+    saved.scale = roundedScale(saved.scale) or Preferences.DEFAULT_SCALE
+    if type(saved.sources) ~= "table" then
+        saved.sources = {}
+    end
+    for _, source in ipairs(Preferences.SOURCES) do
+        saved.sources[source] = saved.sources[source] ~= false
+    end
+    saved.rememberPeers = saved.rememberPeers ~= false
+    return setmetatable({ saved = saved, session = saved.look, listeners = {} }, Methods)
+end
+
+-- fn(key) after any change; key is "look", "scale", "sources" or "rememberPeers".
+function Methods:subscribe(fn)
+    self.listeners[#self.listeners + 1] = fn
+end
+
+function Methods:changed(key)
+    for _, fn in ipairs(self.listeners) do
+        fn(key)
+    end
+end
+
+function Methods:look()
+    return self.saved.look
+end
+
+-- The look chosen when the session started.
+function Methods:sessionLook()
+    return self.session
+end
+
+function Methods:setLook(look)
+    if not isLook(look) or look == self.saved.look then
+        return false
+    end
+    self.saved.look = look
+    self:changed("look")
+    return true
+end
+
+function Methods:scale()
+    return self.saved.scale
+end
+
+function Methods:setScale(value)
+    local scale = roundedScale(value)
+    if not scale or scale == self.saved.scale then
+        return false
+    end
+    self.saved.scale = scale
+    self:changed("scale")
+    return true
+end
+
+-- The player's choice for a source, as ticked in settings.
+function Methods:source(name)
+    return self.saved.sources[name] == true
+end
+
+-- Whether a source is collecting: other shards' groups arrive through the OpenGroup network.
+function Methods:isOn(name)
+    if name == "relay" and not self:source("opengroup") then
+        return false
+    end
+    return self:source(name)
+end
+
+function Methods:setSource(name, on)
+    if self.saved.sources[name] == nil or self.saved.sources[name] == (on == true) then
+        return false
+    end
+    self.saved.sources[name] = on == true
+    self:changed("sources")
+    return true
+end
+
+function Methods:remembersPeers()
+    return self.saved.rememberPeers
+end
+
+function Methods:setRememberPeers(on)
+    if self.saved.rememberPeers == (on == true) then
+        return false
+    end
+    self.saved.rememberPeers = on == true
+    self:changed("rememberPeers")
+    return true
+end

@@ -46,7 +46,8 @@ PartyForge = {
     UI = {
         toggle = ns.Browser.toggle,
         isShown = ns.Browser.isShown,
-        -- { suite = "EllesmereUI"|"ElvUI"|"default", lastError }
+        openSettings = ns.Browser.openSettings,
+        -- { look, suite = "EllesmereUI"|"ElvUI"|"PartyForge"|"Forever", lastError }
         skin = ns.Browser.skinStatus,
     },
     OpenGroup = {

@@ -52,15 +52,25 @@ function Node.new(deps)
     }, Methods)
 end
 
+-- Listen only while OpenGroup itself is loaded; nothing at all while the player has turned it off.
+function Methods:silent()
+    return self.deps.passive or self.off == true
+end
+
+-- on: false stops every send and ignores everything received until it is turned back on.
+function Methods:setEnabled(on)
+    self.off = not on
+end
+
 function Methods:send(target, message, lane)
-    if self.deps.passive or not message or type(target) ~= "string" or target == "" or self.deps.isMe(target) then
+    if self:silent() or not message or type(target) ~= "string" or target == "" or self.deps.isMe(target) then
         return false
     end
     return self.deps.queue:enqueue(target, message, lane)
 end
 
 function Methods:broadcast(message, distribution)
-    if self.deps.passive then
+    if self:silent() then
         return false
     end
     self.deps.broadcast(message, distribution)
@@ -81,7 +91,7 @@ end
 
 -- A hello to someone who may run OpenGroup; only OpenGroup users answer.
 function Methods:probe(name, reason)
-    if self.deps.passive or type(name) ~= "string" or name == "" then
+    if self:silent() or type(name) ~= "string" or name == "" then
         return false
     end
     if self.deps.peers:get(name) or self.deps.isMe(name) or self.deps.isIgnored(name) then
@@ -265,7 +275,7 @@ function handlers:U1(data, sender, message)
 end
 
 function Methods:receive(message, distribution, sender)
-    if type(message) ~= "string" or type(sender) ~= "string" or sender == "" or self.deps.isMe(sender) then
+    if self.off or type(message) ~= "string" or type(sender) ~= "string" or sender == "" or self.deps.isMe(sender) then
         return
     end
     if GROUP_DISTRIBUTIONS[distribution] then
@@ -354,7 +364,7 @@ end
 
 -- A player seen nearby (mouseover or nameplate): queued, asked at most once per session.
 function Methods:noteNearby(name)
-    if self.deps.passive or type(name) ~= "string" or name == "" then
+    if self:silent() or type(name) ~= "string" or name == "" then
         return false
     end
     if self.deps.peers:get(name) or self.nearbyAsked[name] or self.deps.isMe(name) then
@@ -419,7 +429,7 @@ function Methods:noteMissedWhisper(name)
 end
 
 function Methods:ping(name)
-    if self.deps.passive or type(name) ~= "string" or name == "" then
+    if self:silent() or type(name) ~= "string" or name == "" then
         return nil
     end
     local token = self.deps.newToken()
@@ -482,6 +492,7 @@ function Methods:status(maxPeers)
     end
     return {
         passive = self.deps.passive == true,
+        enabled = not self.off,
         shard = self.deps.shard(),
         peerCount = self.deps.peers:count(),
         peers = peers,

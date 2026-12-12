@@ -36,11 +36,16 @@ local Window = {
     GREY = "|cff9d9d9d",
     SOFT = "|cffc8c8c8",
     GOLD = "|cffffd100",
-    CARD_COLOR = { 0.13, 0.10, 0.07, 0.92 },
-    CARD_BORDER = { 0.42, 0.33, 0.18, 1 },
-    CARD_HOVER_BORDER = { 0.9, 0.72, 0.32, 1 },
-    HEADER_COLOR = { 0.36, 0.22, 0.04, 0.95 },
-    HEADER_BORDER = { 0.75, 0.58, 0.2, 1 },
+    COLORS = {
+        card = { 0.13, 0.10, 0.07, 0.92 },
+        cardBorder = { 0.42, 0.33, 0.18, 1 },
+        cardHover = { 0.9, 0.72, 0.32, 1 },
+        header = { 0.36, 0.22, 0.04, 0.95 },
+        headerBorder = { 0.75, 0.58, 0.2, 1 },
+    },
+    HEADER_ACCENT_WIDTH = 3,
+    SETTINGS_ICON = "GM-icon-settings",
+    SETTINGS_SIZE = 18,
 }
 ns.BrowserWindow = Window
 
@@ -52,14 +57,20 @@ Methods.__index = Methods
 -- deps:
 --   store() -> DiscoveryStore|nil; sources() -> table|nil; peerCount() -> number; catalog() -> Catalog
 --   player() -> { name, level, className }; isMe(name); className(classFile) -> string|nil; now()
---   saved() -> table kept between sessions; skin (Skin)
---   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name)
+--   saved() -> table kept between sessions; skin (Skin); scale() -> window scale
+--   sourceOn(origin) -> whether the player has that source turned on in settings
+--   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name); openSettings()
 function Window.new(deps)
     return setmetatable({ deps = deps, rows = {}, ticks = 0, revision = -1 }, Methods)
 end
 
 function Methods:saved()
     return self.deps.saved()
+end
+
+-- Card and header colours: the look's own, or the window's.
+function Methods:colors()
+    return self.deps.skin:palette() or Window.COLORS
 end
 
 local function copyState(state)
@@ -125,13 +136,14 @@ function Methods:resetPlacement()
     end
 end
 
-function Methods:button(parent, text, width, onClick)
+-- kind: the Skin kind, "button" unless given.
+function Methods:button(parent, text, width, onClick, kind)
     local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     button:SetSize(width, 22)
     button:SetText(text)
     button:SetScript("OnClick", onClick)
     button:SetMotionScriptsWhileDisabled(true)
-    self.deps.skin:apply("button", button)
+    self.deps.skin:apply(kind or "button", button)
     return button
 end
 
@@ -265,12 +277,18 @@ function Methods:buildFilters()
 
     self.sourceDropdown = self:dropdown(120, function(_, root)
         for _, origin in ipairs(Model.ORIGINS) do
-            root:CreateCheckbox(Model.ORIGIN_NAMES[origin], function(value)
+            local entry = root:CreateCheckbox(Model.ORIGIN_NAMES[origin], function(value)
                 return state.origins[value]
             end, function(value)
                 state.origins[value] = not state.origins[value]
                 self:filtersChanged()
             end, origin)
+            if not self.deps.sourceOn(origin) then
+                entry:SetEnabled(false)
+                entry:SetTooltip(function(tooltip)
+                    tooltip:SetText("Turned off in PartyForge settings.")
+                end)
+            end
         end
     end)
 
@@ -324,7 +342,7 @@ function Methods:buildSearch()
         if ok then
             self.deps.search(self:searchCategory())
         end
-    end)
+    end, "primaryButton")
     withTooltip(self.searchButton, function()
         local ok, reason = self.deps.canSearch()
         return { ok and "Search the game's Group Finder in the chosen category." or reason }
@@ -524,8 +542,9 @@ function Methods:contactTooltip(card, action)
 end
 
 function Methods:createCard(card)
+    local colors = self:colors()
     card:EnableMouse(true)
-    card.edges = paintPanel(card, Window.CARD_COLOR, Window.CARD_BORDER)
+    card.edges = paintPanel(card, colors.card, colors.cardBorder)
     local function text(font, x, y)
         local fontString = card:CreateFontString(nil, "OVERLAY", font)
         fontString:SetPoint("TOPLEFT", card, "TOPLEFT", x, y)
@@ -562,11 +581,11 @@ function Methods:createCard(card)
     card.roles:SetPoint("RIGHT", card.size, "LEFT", -14, 0)
 
     card:SetScript("OnEnter", function()
-        colorEdges(card.edges, Window.CARD_HOVER_BORDER)
+        colorEdges(card.edges, colors.cardHover)
         self:showDetails(card)
     end)
     card:SetScript("OnLeave", function()
-        colorEdges(card.edges, Window.CARD_BORDER)
+        colorEdges(card.edges, colors.cardBorder)
         hideTooltip()
     end)
 end
@@ -592,8 +611,16 @@ function Methods:initCard(card, row)
 end
 
 function Methods:initHeader(header, entry)
+    local colors = self:colors()
     if not header.label then
-        paintPanel(header, Window.HEADER_COLOR, Window.HEADER_BORDER)
+        paintPanel(header, colors.header, colors.headerBorder)
+        if colors.headerAccent then
+            local accent = header:CreateTexture(nil, "ARTWORK")
+            accent:SetPoint("TOPLEFT", header, "TOPLEFT", 0, 0)
+            accent:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, Window.CARD_GAP)
+            accent:SetWidth(Window.HEADER_ACCENT_WIDTH)
+            accent:SetColorTexture(unpack(colors.headerAccent))
+        end
         header.label = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         header.label:SetPoint("LEFT", header, "LEFT", 10, Window.CARD_GAP / 2)
         header.sign = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -604,7 +631,7 @@ function Methods:initHeader(header, entry)
         end)
     end
     header.entry = entry
-    header.label:SetText(entry.label)
+    header.label:SetText(colors.headerText and (colors.headerText .. entry.label .. "|r") or entry.label)
     header.sign:SetText(entry.collapsed and "+" or "-")
 end
 
@@ -693,6 +720,8 @@ function Methods:build()
     self.deps.skin:apply("window", frame)
     self.deps.skin:apply("closeButton", frame.CloseButton)
     self.deps.skin:apply("inset", frame.Inset)
+    self:buildSettingsButton()
+    self:applyScale()
 
     self:buildFilters()
     self:buildList()
@@ -711,6 +740,25 @@ function Methods:build()
     C_Timer.NewTicker(Window.TICK_SECONDS, function()
         self:tick()
     end)
+end
+
+function Methods:buildSettingsButton()
+    local gear = CreateFrame("Button", nil, self.frame)
+    gear:SetSize(Window.SETTINGS_SIZE, Window.SETTINGS_SIZE)
+    gear:SetPoint("RIGHT", self.frame.CloseButton, "LEFT", -2, 0)
+    gear:SetNormalAtlas(Window.SETTINGS_ICON)
+    gear:SetHighlightAtlas(Window.SETTINGS_ICON, "ADD")
+    gear:SetScript("OnClick", function()
+        self.deps.openSettings()
+    end)
+    withTooltip(gear, { "PartyForge settings" })
+    self.settingsButton = gear
+end
+
+function Methods:applyScale()
+    if self.frame then
+        self.frame:SetScale(self.deps.scale())
+    end
 end
 
 function Methods:tick()
