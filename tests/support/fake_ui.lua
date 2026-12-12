@@ -120,6 +120,31 @@ function Widget:GetText()
     return self.text
 end
 
+-- EditBoxes.
+function Widget:SetMaxLetters(letters)
+    self.maxLetters = letters
+end
+
+function Widget:ClearFocus()
+    self.focused = false
+end
+
+-- Typing into an edit box: kept to its letter limit, then OnTextChanged as user input.
+function Widget:type(text)
+    if self.maxLetters then
+        local letters, out = 0, {}
+        for char in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            if letters < self.maxLetters then
+                out[#out + 1] = char
+                letters = letters + 1
+            end
+        end
+        text = table.concat(out)
+    end
+    self.text = text
+    self:fire("OnTextChanged", true)
+end
+
 function Widget:SetEnabled(enabled)
     self.enabled = enabled == true
 end
@@ -172,6 +197,23 @@ end
 
 function Widget:SetColorTexture(...)
     self.color = { ... }
+end
+
+-- Textures.
+function Widget:SetAtlas(atlas)
+    self.atlas = atlas
+end
+
+function Widget:SetDesaturated(desaturated)
+    self.desaturated = desaturated == true
+end
+
+function Widget:SetAlpha(alpha)
+    self.alpha = alpha
+end
+
+function Widget:SetNormalTexture(texture)
+    self.normalTexture = texture
 end
 
 function Widget:SetFrameLevel(level)
@@ -268,7 +310,14 @@ function Widget:ForEachFrame(callback)
     end
 end
 
+-- A click does nothing on a disabled button; a check button flips before its OnClick runs.
 function Widget:Click()
+    if not self.enabled then
+        return
+    end
+    if self.kind == "CheckButton" then
+        self.checked = not self.checked
+    end
     self:fire("OnClick", "LeftButton")
 end
 
@@ -292,6 +341,9 @@ local TEMPLATE_PARTS = {
         textures(widget, { "Left", "Middle", "Right", "highlightTexture" })
     end,
     SearchBoxTemplate = function(_, widget)
+        textures(widget, { "Left", "Middle", "Right" })
+    end,
+    InputBoxTemplate = function(_, widget)
         textures(widget, { "Left", "Middle", "Right" })
     end,
     WowStyle1DropdownTemplate = function(_, widget)
@@ -454,7 +506,7 @@ function FakeUI.install(globals, plain)
         },
     }
     globals.LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior", PRIEST = "Priest" }
-    globals.UnitClass = function()
+    globals.UnitClass = globals.UnitClass or function()
         return "Priest", "PRIEST", 5
     end
     globals.ChatFrameUtil = globals.ChatFrameUtil or {}

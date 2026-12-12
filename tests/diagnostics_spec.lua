@@ -400,6 +400,17 @@ describe("OpenGroup network readout", function()
             pings = { { name = "Partner", shard = 12, seconds = 0.42 } },
             listingCount = 2,
             listingStats = { stored = 4, stale = 1, delisted = 1, expired = 0, unconfirmedDropped = 1 },
+            ownListing = {
+                network = {
+                    kind = "player",
+                    seq = 7,
+                    activities = { 811 },
+                    title = "Heal BRD",
+                    note = "no rush",
+                    reached = 3,
+                },
+                finder = { listed = false, result = "refused", ours = false },
+            },
         }
     end
 
@@ -464,6 +475,8 @@ describe("OpenGroup network readout", function()
                 .. "received 6, malformed 1, over budget 0, errors 0",
             "PartyForge Diagnostics:   hellos to possible users: 0 introduced, 0 friend, 0 whisper, 2 nearby, "
                 .. "1 chat, 0 who; 4 nearby waiting",
+            "PartyForge Diagnostics:   own listing: player, seq 7, 1 activities, sent to 3 users; "
+                .. "Group Finder not listed (refused)",
             "PartyForge Diagnostics:   listings: 4 kept, 1 stale, 3 relayed, 1 delisted, 0 expired, "
                 .. "1 unconfirmed dropped",
             "PartyForge Diagnostics:   Og User: shard 12, level 58, 0.6.3-beta",
@@ -497,6 +510,11 @@ describe("OpenGroup network readout", function()
             noteLength = 10,
         }, entry.data.listings[1])
         assert.is_nil(entry.data.listings[2].noteLength)
+        local own = entry.data.ownListing.network
+        assert.is_nil(own.title)
+        assert.is_nil(own.note)
+        assert.are.equal(8, own.titleLength)
+        assert.are.equal(7, own.noteLength)
         assert.are.equal(0, entry.data.listings[2].titleLength)
     end)
 

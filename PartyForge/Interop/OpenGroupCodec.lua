@@ -61,15 +61,31 @@ end
 local ROLE_LETTER = { [0] = "A", [1] = "T", [2] = "H", [4] = "D" }
 local LETTER_ROLE = { A = 0, T = 1, H = 2, D = 4 }
 
+local function isContinuation(byte)
+    return byte ~= nil and byte >= 0x80 and byte < 0xC0
+end
+
+-- At most length bytes, never ending inside a UTF-8 character.
+local function cut(text, length)
+    if #text <= length then
+        return text
+    end
+    local stop = length
+    if isContinuation(text:byte(stop + 1)) then
+        while stop > 0 and isContinuation(text:byte(stop)) do
+            stop = stop - 1
+        end
+        stop = stop - 1
+    end
+    return text:sub(1, stop)
+end
+
 local function clean(text, length)
     if type(text) ~= "string" then
         return ""
     end
     text = text:gsub("[;|\r\n]", " "):gsub("^%s+", ""):gsub("%s+$", "")
-    if #text > length then
-        text = text:sub(1, length)
-    end
-    return text
+    return cut(text, length)
 end
 
 local function cleanClass(text)
@@ -227,7 +243,7 @@ local function listingFields(listing)
     end
     local message = "L1;" .. base
     if #message + #tail > Codec.MAX_LENGTH then
-        message = message:sub(1, Codec.MAX_LENGTH - #tail)
+        message = cut(message, Codec.MAX_LENGTH - #tail)
     end
     return (message .. tail):sub(4)
 end

@@ -1,0 +1,481 @@
+local _, ns = ...
+
+-- The browser's own-listing parts: the editor that takes the card list's place while open, and the
+-- strip above the list while the player is listed. Posting and delisting go through OwnListing.
+local Panel = {
+    STRIP_HEIGHT = 34,
+    LABEL_X = 16,
+    CONTROL_X = 136,
+    HEADING_Y = -14,
+    FIRST_ROW_Y = -52,
+    ROW_STEP = 38,
+    ACTIVITY_WIDTH = 320,
+    TITLE_WIDTH = 320,
+    NOTE_WIDTH = 460,
+    ROLE_STEP = 110,
+    MAX_ACTIVITIES = 3,
+    TITLE_LETTERS = 40,
+    NOTE_LETTERS = 60,
+    HELP_ICON = "Interface\\Common\\help-i",
+    HELP_SIZE = 20,
+    STRIP_FILL = { 0.1, 0.16, 0.07, 0.95 },
+    STRIP_BORDER = { 0.33, 0.52, 0.18, 1 },
+    GREEN = "|cffa8e07a",
+    NOTE_HELP = {
+        "Where your note shows",
+        "OpenGroup and PartyForge users see your note.",
+        "The game's Group Finder lists your activities and roles without it: the game doesn't let addons set its note.",
+    },
+    FINDER_TEXT = {
+        pending = "Group Finder: posting...",
+        listed = "Group Finder: listed",
+        refused = "Group Finder: the game didn't allow it; list there from its own window",
+        refusedRemove = "Group Finder: still listed; remove it from the game's own window",
+        combatRemove = "Group Finder: still listed; click Delist again after combat",
+        unavailable = "Group Finder: not available",
+        noActivities = "Group Finder: needs an activity",
+    },
+}
+ns.ListingPanel = Panel
+
+local Model = ns.BrowserModel
+
+local Methods = {}
+Methods.__index = Methods
+
+-- window: the BrowserWindow it belongs to. deps (the window's): ownListing() -> OwnListing|nil,
+-- catalog(), now(), saved(), skin
+function Panel.new(window)
+    return setmetatable({ window = window, deps = window.deps, editing = false, draft = Panel.emptyDraft() }, Methods)
+end
+
+function Panel.emptyDraft()
+    return { activities = {}, title = "", note = "", roles = {} }
+end
+
+local function copyDraft(draft)
+    local out = Panel.emptyDraft()
+    if type(draft) ~= "table" then
+        return out
+    end
+    for _, id in ipairs(type(draft.activities) == "table" and draft.activities or {}) do
+        if type(id) == "number" and #out.activities < Panel.MAX_ACTIVITIES then
+            out.activities[#out.activities + 1] = id
+        end
+    end
+    out.title = type(draft.title) == "string" and draft.title or ""
+    out.note = type(draft.note) == "string" and draft.note or ""
+    for _, role in ipairs(Model.ROLES) do
+        out.roles[role] = type(draft.roles) == "table" and draft.roles[role] == true or nil
+    end
+    return out
+end
+Panel.copyDraft = copyDraft
+
+local function indexOf(list, value)
+    for index, item in ipairs(list) do
+        if item == value then
+            return index
+        end
+    end
+    return nil
+end
+
+-- Adds or removes an activity. Activities share one category, as in the game's Group Finder: one
+-- from another category starts the choice over.
+function Panel.toggleActivity(draft, id, catalog)
+    local activities = draft.activities
+    local at = indexOf(activities, id)
+    if at then
+        table.remove(activities, at)
+        return
+    end
+    local chosen = catalog:get(id)
+    local first = activities[1] and catalog:get(activities[1])
+    if chosen and first and first.categoryID ~= chosen.categoryID then
+        draft.activities = { id }
+    elseif #activities < Panel.MAX_ACTIVITIES then
+        activities[#activities + 1] = id
+    end
+end
+
+function Panel.canAddActivity(draft, id, catalog)
+    if indexOf(draft.activities, id) or #draft.activities < Panel.MAX_ACTIVITIES then
+        return true
+    end
+    local chosen, first = catalog:get(id), catalog:get(draft.activities[1])
+    return chosen ~= nil and first ~= nil and chosen.categoryID ~= first.categoryID
+end
+
+local function shortName(catalog, id)
+    local activity = catalog:get(id)
+    return activity and activity.shortName or catalog:name(id)
+end
+
+function Panel.activitiesText(activities, catalog)
+    if #activities == 0 then
+        return nil
+    end
+    local names = {}
+    for index, id in ipairs(activities) do
+        names[index] = shortName(catalog, id)
+    end
+    return table.concat(names, ", ")
+end
+
+local function roleIcons(need)
+    local icons = {}
+    for _, role in ipairs(Model.ROLES) do
+        local bit = ns.Party[role:upper()]
+        if need % (bit * 2) >= bit then
+            icons[#icons + 1] = ns.BrowserWindow.roleIcon(role, 16)
+        end
+    end
+    return table.concat(icons, " ")
+end
+
+-- The strip's line: what is listed and where.
+function Panel.stripText(status, catalog, now)
+    local parts = {}
+    local network = status.network
+    if network then
+        local what = network.title ~= "" and network.title or Panel.activitiesText(network.activities, catalog) or ""
+        local label = network.kind == "player" and "Plays " or "Needs "
+        parts[1] = Panel.GREEN .. "Listed:|r " .. what .. "  " .. label .. roleIcons(network.need)
+        if network.reached > 0 then
+            parts[2] = string.format(
+                "OpenGroup: sent to %d %s, %s ago",
+                network.reached,
+                network.reached == 1 and "user" or "users",
+                Model.ageText(now - (network.announcedAt or now))
+            )
+        else
+            parts[2] = "OpenGroup: no users heard yet"
+        end
+    else
+        parts[1] = Panel.GREEN .. "Listed|r in the game's Group Finder"
+    end
+    local finder = Panel.FINDER_TEXT[status.finder.result or ""]
+    if finder then
+        parts[#parts + 1] = finder
+    end
+    return table.concat(parts, ns.BrowserWindow.GREY .. "  ·  |r")
+end
+
+function Methods:own()
+    return self.deps.ownListing()
+end
+
+local function label(parent, text, y)
+    local fontString = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fontString:SetPoint("TOPLEFT", parent, "TOPLEFT", Panel.LABEL_X, y)
+    fontString:SetText(text)
+    return fontString
+end
+
+function Methods:editBox(parent, width, letters, onChange)
+    local box = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    box:SetSize(width, 20)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(letters)
+    box:HookScript("OnTextChanged", onChange)
+    box:SetScript("OnEnterPressed", box.ClearFocus)
+    box:SetScript("OnEscapePressed", box.ClearFocus)
+    self.deps.skin:apply("editBox", box)
+    local counter = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    counter:SetPoint("LEFT", box, "RIGHT", 10, 0)
+    box.counter, box.letters = counter, letters
+    return box
+end
+
+local function countLetters(text)
+    local _, count = text:gsub("[^\128-\191]", "")
+    return count
+end
+
+local function updateCounter(box)
+    box.counter:SetText(string.format("%d/%d", countLetters(box:GetText() or ""), box.letters))
+end
+
+function Methods:activityMenu(root)
+    local catalog = self.deps.catalog()
+    for _, category in ipairs(Model.activityMenu(catalog)) do
+        local submenu = root:CreateButton(category.name)
+        for _, activity in ipairs(category.activities) do
+            local entry = submenu:CreateCheckbox(activity.name, function(id)
+                return indexOf(self.draft.activities, id) ~= nil
+            end, function(id)
+                Panel.toggleActivity(self.draft, id, catalog)
+                self:refreshEditor()
+            end, activity.id)
+            if not Panel.canAddActivity(self.draft, activity.id, catalog) then
+                entry:SetEnabled(false)
+                entry:SetTooltip(function(tooltip)
+                    tooltip:SetText("Up to three activities.")
+                end)
+            end
+        end
+    end
+end
+
+function Methods:buildRoles(editor)
+    local row = CreateFrame("Frame", nil, editor)
+    row:SetSize(Panel.ROLE_STEP * #Model.ROLES, 26)
+    self.roleRow, self.roleButtons = row, {}
+    for index, role in ipairs(Model.ROLES) do
+        local check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+        check:SetSize(24, 24)
+        check:SetPoint("LEFT", row, "LEFT", (index - 1) * Panel.ROLE_STEP, 0)
+        check:SetMotionScriptsWhileDisabled(true)
+        check:SetScript("OnClick", function(button)
+            self.draft.roles[role] = button:GetChecked() and true or nil
+            self:refreshEditor()
+        end)
+        local icon = row:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(20, 20)
+        icon:SetPoint("LEFT", check, "RIGHT", 2, 0)
+        icon:SetAtlas(ns.BrowserWindow.ROLE_ATLAS[role])
+        local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        name:SetPoint("LEFT", icon, "RIGHT", 4, 0)
+        name:SetText(ns.BrowserWindow.ROLE_LABELS[role])
+        check.icon, check.name, check.role = icon, name, role
+        self.roleButtons[role] = check
+    end
+end
+
+function Methods:buildEditor()
+    local window, frame = self.window, self.window.frame
+    local editor = CreateFrame("Frame", nil, frame)
+    editor:Hide()
+    self.editor = editor
+    self.heading = editor:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    self.heading:SetPoint("TOPLEFT", editor, "TOPLEFT", Panel.LABEL_X, Panel.HEADING_Y)
+
+    self.labels = {
+        activities = label(editor, "Activities", 0),
+        roles = label(editor, "Roles I play", 0),
+        title = label(editor, "Title", 0),
+        note = label(editor, "Note", 0),
+    }
+    self.activityDropdown = CreateFrame("DropdownButton", nil, editor, "WowStyle1DropdownTemplate")
+    self.activityDropdown:SetWidth(Panel.ACTIVITY_WIDTH)
+    self.activityDropdown:SetupMenu(function(_, root)
+        self:activityMenu(root)
+    end)
+    self.deps.skin:apply("dropdown", self.activityDropdown)
+    self:buildRoles(editor)
+    self.titleBox = self:editBox(editor, Panel.TITLE_WIDTH, Panel.TITLE_LETTERS, function(box)
+        self.draft.title = box:GetText() or ""
+        updateCounter(box)
+        self:refreshPost()
+    end)
+    self.noteBox = self:editBox(editor, Panel.NOTE_WIDTH, Panel.NOTE_LETTERS, function(box)
+        self.draft.note = box:GetText() or ""
+        updateCounter(box)
+        self:refreshPost()
+    end)
+    local help = CreateFrame("Button", nil, editor)
+    help:SetSize(Panel.HELP_SIZE, Panel.HELP_SIZE)
+    help:SetPoint("LEFT", self.noteBox.counter, "RIGHT", 6, 0)
+    help:SetNormalTexture(Panel.HELP_ICON)
+    ns.BrowserWindow.withTooltip(help, Panel.NOTE_HELP)
+    self.noteHelp = help
+
+    self.postButton = window:button(editor, "Post", 96, function()
+        self:post()
+    end, "primaryButton")
+    ns.BrowserWindow.withTooltip(self.postButton, function()
+        return { self:postTooltip() }
+    end)
+    self.cancelButton = window:button(editor, "Cancel", 80, function()
+        self:close()
+    end)
+    self.cancelButton:SetPoint("LEFT", self.postButton, "RIGHT", 6, 0)
+    self.hint = editor:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    self.hint:SetPoint("LEFT", self.cancelButton, "RIGHT", 12, 0)
+end
+
+-- Places the editor's rows; the roles row only for a solo player.
+function Methods:layoutEditor(solo)
+    local rows = { "activities", solo and "roles" or nil, "title", "note" }
+    local controls = {
+        activities = self.activityDropdown,
+        roles = self.roleRow,
+        title = self.titleBox,
+        note = self.noteBox,
+    }
+    local y = Panel.FIRST_ROW_Y
+    for _, key in ipairs(rows) do
+        self.labels[key]:ClearAllPoints()
+        self.labels[key]:SetPoint("TOPLEFT", self.editor, "TOPLEFT", Panel.LABEL_X, y - 4)
+        local control = controls[key]
+        control:ClearAllPoints()
+        control:SetPoint("TOPLEFT", self.editor, "TOPLEFT", Panel.CONTROL_X + (key == "roles" and 0 or 6), y)
+        y = y - Panel.ROW_STEP
+    end
+    self.labels.roles:SetShown(solo)
+    self.roleRow:SetShown(solo)
+    self.postButton:ClearAllPoints()
+    self.postButton:SetPoint("TOPLEFT", self.editor, "TOPLEFT", Panel.CONTROL_X, y - 6)
+end
+
+function Methods:buildStrip()
+    local strip = CreateFrame("Frame", nil, self.window.frame)
+    strip:SetHeight(Panel.STRIP_HEIGHT)
+    strip:Hide()
+    ns.BrowserWindow.paintPanel(strip, Panel.STRIP_FILL, Panel.STRIP_BORDER)
+    self.strip = strip
+    self.delistButton = self.window:button(strip, "Delist", 70, function()
+        local own = self:own()
+        if own then
+            own:delist()
+        end
+        self.window:refresh()
+    end)
+    self.delistButton:SetPoint("RIGHT", strip, "RIGHT", -6, ns.BrowserWindow.CARD_GAP / 2)
+    self.editButton = self.window:button(strip, "Edit", 60, function()
+        self:open()
+    end)
+    self.editButton:SetPoint("RIGHT", self.delistButton, "LEFT", -4, 0)
+    local text = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    text:SetPoint("LEFT", strip, "LEFT", 10, ns.BrowserWindow.CARD_GAP / 2)
+    text:SetPoint("RIGHT", self.editButton, "LEFT", -8, 0)
+    text:SetJustifyH("LEFT")
+    text:SetWordWrap(false)
+    self.stripText = text
+end
+
+function Methods:build()
+    self:buildStrip()
+    self:buildEditor()
+end
+
+function Methods:isListed()
+    local own = self:own()
+    return own ~= nil and own:isListed()
+end
+
+-- Whether the strip takes room above the list.
+function Methods:stripShown()
+    return self:isListed() and not self.editing
+end
+
+function Methods:currentDraft()
+    local draft = copyDraft(self.draft)
+    draft.title = self.titleBox:GetText() or ""
+    draft.note = self.noteBox:GetText() or ""
+    return draft
+end
+
+function Methods:postTooltip()
+    local own = self:own()
+    if not own then
+        return "PartyForge is still starting."
+    end
+    local ok, reason = own:canPost(self:currentDraft())
+    if not ok then
+        return reason
+    end
+    return "Lists you on the OpenGroup network and in the game's Group Finder."
+end
+
+function Methods:refreshPost()
+    local own = self:own()
+    local ok = own ~= nil and own:canPost(self:currentDraft())
+    self.postButton:SetEnabled(ok == true)
+    self.postButton:SetText(self:isListed() and "Update" or "Post")
+end
+
+function Methods:refreshRoles()
+    local own = self:own()
+    for _, role in ipairs(Model.ROLES) do
+        local check = self.roleButtons[role]
+        local playable = own == nil or own:canPlay(role)
+        check:SetEnabled(playable)
+        check:SetChecked(playable and self.draft.roles[role] == true)
+        check.icon:SetDesaturated(not playable)
+        check.icon:SetAlpha(playable and 1 or 0.4)
+        check.name:SetAlpha(playable and 1 or 0.4)
+    end
+end
+
+function Methods:refreshEditor()
+    if not self.editing then
+        return
+    end
+    local own = self:own()
+    local party = own and own:party()
+    local solo = party == nil or party.size <= 1
+    self.heading:SetText(
+        solo and "Looking for a group"
+            or string.format("Recruiting for your group (%d/%d)", party.size, ns.Party.MAX_SIZE)
+    )
+    self.hint:SetText(
+        solo and "Your level and class are added automatically."
+            or "Your party's size, classes, levels and open roles are added and kept up to date."
+    )
+    self:layoutEditor(solo)
+    local catalog = self.deps.catalog()
+    self.activityDropdown:OverrideText(Panel.activitiesText(self.draft.activities, catalog) or "Choose activities")
+    self:refreshRoles()
+    self:refreshPost()
+end
+
+-- Opens the editor with the last draft, or what is listed now.
+function Methods:open()
+    local saved = self.deps.saved().draft
+    self.draft = copyDraft(saved)
+    local network = self:own() and self:own():status().network
+    if network and not saved then
+        self.draft.activities = copyDraft({ activities = network.activities }).activities
+        self.draft.title, self.draft.note = network.title, network.note
+    end
+    self.editing = true
+    self.titleBox:SetText(self.draft.title)
+    self.noteBox:SetText(self.draft.note)
+    updateCounter(self.titleBox)
+    updateCounter(self.noteBox)
+    self.window:refresh()
+end
+
+function Methods:close()
+    self.editing = false
+    self.titleBox:ClearFocus()
+    self.noteBox:ClearFocus()
+    self.window:refresh()
+end
+
+function Methods:post()
+    local own = self:own()
+    if not own then
+        return
+    end
+    local draft = self:currentDraft()
+    if own:post(draft) then
+        self.deps.saved().draft = draft
+        self:close()
+    end
+end
+
+-- Shows the editor or the strip to match the state; true when the list should be hidden.
+function Methods:refresh()
+    self.editor:SetShown(self.editing)
+    self.strip:SetShown(self:stripShown())
+    if self.editing then
+        self:refreshEditor()
+    elseif self.strip:IsShown() then
+        self.stripText:SetText(Panel.stripText(self:own():status(), self.deps.catalog(), self.deps.now()))
+    end
+    return self.editing
+end
+
+-- Places the editor over the list area and the strip on top of it.
+function Methods:arrange(left, top, right, bottom)
+    local frame = self.window.frame
+    self.editor:ClearAllPoints()
+    self.editor:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
+    self.editor:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -right, bottom)
+    self.strip:ClearAllPoints()
+    self.strip:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
+    self.strip:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -right, -top)
+end

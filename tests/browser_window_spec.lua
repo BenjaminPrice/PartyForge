@@ -139,7 +139,9 @@ describe("Browser window", function()
         assert.are.equal("PartyForge", frame.title)
         assert.is_true(frame.portraitHidden)
         assert.are.same({ "PartyForgeBrowserFrame" }, client.globals.UISpecialFrames)
-        assert.are.same({}, client.ui.all("UICheckButtonTemplate"))
+        for _, check in ipairs(client.ui.all("UICheckButtonTemplate")) do
+            assert.is_not_nil(check.role)
+        end
         assert.are.same(
             { { "TOPLEFT", frame, "TOPLEFT", 12, -60 } },
             client.ui.all("WowStyle1DropdownTemplate")[5].points
@@ -487,9 +489,9 @@ describe("Browser window skins", function()
         client.world.advance(1)
 
         assert.are.equal(1, calls.HandlePortraitFrame)
-        assert.are.equal(1, calls.HandleEditBox)
-        assert.are.equal(5, calls.HandleDropDownBox)
-        assert.are.equal(4, calls.HandleButton)
+        assert.are.equal(3, calls.HandleEditBox)
+        assert.are.equal(6, calls.HandleDropDownBox)
+        assert.are.equal(9, calls.HandleButton)
         assert.are.same({ look = "auto", suite = "ElvUI" }, client.api().UI.skin())
     end)
 

@@ -112,6 +112,9 @@ local window = ns.BrowserWindow.new({
     invite = function(name)
         reader:call("C_PartyInfo", "InviteUnit", name)
     end,
+    ownListing = function()
+        return ns.Boot.ownListing()
+    end,
 })
 
 local function reload()

@@ -60,6 +60,7 @@ Methods.__index = Methods
 --   saved() -> table kept between sessions; skin (Skin); scale() -> window scale
 --   sourceOn(origin) -> whether the player has that source turned on in settings
 --   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name); openSettings()
+--   ownListing() -> OwnListing|nil
 function Window.new(deps)
     return setmetatable({ deps = deps, rows = {}, ticks = 0, revision = -1 }, Methods)
 end
@@ -177,6 +178,8 @@ local function withTooltip(widget, lines)
     widget:SetScript("OnLeave", hideTooltip)
 end
 
+Window.withTooltip = withTooltip
+
 function Methods:dropdown(width, generator)
     local dropdown = CreateFrame("DropdownButton", nil, self.frame, "WowStyle1DropdownTemplate")
     dropdown:SetWidth(width)
@@ -213,6 +216,8 @@ local function paintPanel(frame, fill, border)
     end
     return edges
 end
+
+Window.paintPanel = paintPanel
 
 local function colorEdges(edges, color)
     for _, edge in ipairs(edges) do
@@ -314,6 +319,12 @@ function Methods:buildFilters()
         end
     end)
     self.sortDropdown:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PADDING, Window.SECOND_ROW_Y)
+
+    self.myListingButton = self:button(frame, "My listing", 96, function()
+        self.listing:open()
+    end)
+    self.myListingButton:SetPoint("LEFT", self.sortDropdown, "RIGHT", Window.GAP, 0)
+    withTooltip(self.myListingButton, { "Post your own listing, or change it." })
 end
 
 -- The Group Finder search: a category and the button that runs it.
@@ -373,6 +384,7 @@ end
 local function roleIcon(role, size)
     return CreateAtlasMarkup(Window.ROLE_ATLAS[role], size, size)
 end
+Window.roleIcon = roleIcon
 
 -- Members per role when known ("1 [tank] 1 [healer] 3 [damage]"), otherwise the roles needed or played.
 local function rolesMarkup(row)
@@ -680,12 +692,15 @@ function Methods:buildStatus()
     end)
 end
 
--- Places the top row and the list for the current size.
+-- Places the top row, the own-listing parts and the list for the current size.
 function Methods:arrange()
     local frame, pad = self.frame, Window.PADDING
     self:arrangeTopRow()
+    self.listing:arrange(pad, Window.LIST_TOP, pad + 16, Window.LIST_BOTTOM)
+    self.stripShown = self.listing:stripShown()
+    local top = Window.LIST_TOP + (self.stripShown and ns.ListingPanel.STRIP_HEIGHT or 0)
     self.scrollBox:ClearAllPoints()
-    self.scrollBox:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -Window.LIST_TOP)
+    self.scrollBox:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -top)
     self.scrollBox:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(pad + 16), Window.LIST_BOTTOM)
     self.scrollBar:ClearAllPoints()
     self.scrollBar:SetPoint("TOPLEFT", self.scrollBox, "TOPRIGHT", 6, 0)
@@ -721,8 +736,10 @@ function Methods:build()
     self:buildSettingsButton()
     self:applyScale()
 
+    self.listing = ns.ListingPanel.new(self)
     self:buildFilters()
     self:buildList()
+    self.listing:build()
     self:buildStatus()
     self:restorePlacement()
     self.searchBox:SetText(self.state.text)
@@ -817,8 +834,14 @@ function Methods:refresh()
     local total = store and store:size() or 0
     local sources = deps.sources()
     local empty = Model.emptyText(total, #self.rows, sources, deps.peerCount())
+    local editing = self.listing:refresh()
+    if self.listing:stripShown() ~= self.stripShown then
+        self:arrange()
+    end
+    self.scrollBox:SetShown(not editing)
+    self.scrollBar:SetShown(not editing)
     self.emptyText:SetText(empty or "")
-    self.emptyText:SetShown(empty ~= nil)
+    self.emptyText:SetShown(empty ~= nil and not editing)
     self.statusText:SetText(Model.statusText(sources, deps.peerCount(), deps.now()))
     self:refreshFilters()
     self:refreshSearchButton()
