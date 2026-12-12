@@ -472,6 +472,14 @@ function Methods:showDetails(card)
             1
         )
     end
+    if not row.roleCounts and #row.roles > 0 then
+        local names = {}
+        for index, role in ipairs(row.roles) do
+            names[index] = roleIcon(role, 14) .. " " .. Window.ROLE_LABELS[role]
+        end
+        local label = row.section == "player" and "Queued as:" or "Needs:"
+        GameTooltip:AddLine(Window.GOLD .. label .. "|r " .. table.concat(names, ", "), 1, 1, 1, true)
+    end
     if details.title then
         GameTooltip:AddLine(details.title, 1, 1, 1, true)
     end

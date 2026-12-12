@@ -244,6 +244,46 @@ describe("Browser window", function()
         assert.are.equal("This is you.", client.ui.tooltip[1])
     end)
 
+    it("shows the roles a solo Group Finder player queued for, not member counts", function()
+        local client = login()
+        slash(client)
+        client.ns.Boot.discovery():put({
+            key = "native:5",
+            source = "native",
+            owner = { name = "Manek Mabak", classFile = "PRIEST", level = 19 },
+            kind = "player",
+            activities = { 811 },
+            size = 1,
+            roles = { tank = false, healer = true, damage = true },
+            members = { { classFile = "PRIEST", level = 19 } },
+            title = { status = "unavailable" },
+            note = { status = "empty" },
+            where = { zone = "Undercity" },
+            freshness = { sentAt = 1000, expiresAt = 1300 },
+            trust = { confirmed = true, hops = 0 },
+            reachability = { contact = "whisper", structuredRequest = false },
+        })
+        client.world.advance(1)
+
+        local card = cards(client)[1]
+        assert.are.equal(
+            "|cff9d9d9dPlays |r|A:groupfinder-icon-role-large-heal:18:18|a |A:groupfinder-icon-role-large-dps:18:18|a",
+            card.roles.text
+        )
+        card:fire("OnEnter")
+        local joined = table.concat(client.ui.tooltip, "\n")
+        assert.is_truthy(
+            joined:find(
+                "|cffffd100Queued as:|r |A:groupfinder-icon-role-large-heal:14:14|a Healer, "
+                    .. "|A:groupfinder-icon-role-large-dps:14:14|a Damage",
+                1,
+                true
+            )
+        )
+        assert.is_nil(joined:find("Members:", 1, true))
+        assert.are.equal("Priest | 19", client.ui.tooltip[2])
+    end)
+
     it("invites a player looking for a group, only when clicked", function()
         local client = login()
         slash(client)

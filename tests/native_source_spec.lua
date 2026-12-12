@@ -30,7 +30,7 @@ local function soloHealer()
         leaderName = nil,
         comment = "",
         members = {
-            member("PRIEST", 40, "HEALER", {
+            member("PRIEST", 40, "DAMAGER", {
                 isLeader = true,
                 lfgRoles = { tank = false, healer = true, dps = true },
             }),
@@ -94,7 +94,7 @@ describe("NativeSource", function()
         assert.are.equal("whisper", listing.reachability.contact)
     end)
 
-    it("reads a one-person result as a player with the roles they play, name loading", function()
+    it("reads a one-person result as a player with the roles they queued for, name loading", function()
         local world = newWorld({ soloHealer() })
 
         world.source:onResults()
@@ -102,6 +102,7 @@ describe("NativeSource", function()
         local listing = world.store:get("native:12")
         assert.are.equal("player", listing.kind)
         assert.are.same({ tank = false, healer = true, damage = true }, listing.roles)
+        assert.are.same({ { classFile = "PRIEST", level = 40 } }, listing.members)
         assert.are.same({ status = "empty" }, listing.note)
         assert.are.equal("loading", listing.owner.nameStatus)
         assert.are.equal("unknown", listing.reachability.contact)
