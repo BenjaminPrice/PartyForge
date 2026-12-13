@@ -1,9 +1,11 @@
 local _, ns = ...
 
--- The browser's own-listing parts: the editor that takes the card list's place while open, and the
--- strip above the list while the player is listed. Posting and delisting go through OwnListing.
+-- The browser's listing tab: the listing editor, with what is listed and where shown above it while
+-- the player is listed. Edits are kept while switching tabs; Cancel drops them. Posting and
+-- delisting go through OwnListing.
 local Panel = {
-    STRIP_HEIGHT = 34,
+    STRIP_HEIGHT = 60,
+    STRIP_GAP = 6,
     LABEL_X = 16,
     CONTROL_X = 136,
     HEADING_Y = -14,
@@ -46,7 +48,7 @@ Methods.__index = Methods
 -- window: the BrowserWindow it belongs to. deps (the window's): ownListing() -> OwnListing|nil,
 -- catalog(), now(), saved(), skin
 function Panel.new(window)
-    return setmetatable({ window = window, deps = window.deps, editing = false, draft = Panel.emptyDraft() }, Methods)
+    return setmetatable({ window = window, deps = window.deps, shown = false, draft = Panel.emptyDraft() }, Methods)
 end
 
 function Panel.emptyDraft()
@@ -134,7 +136,7 @@ local function roleIcons(need)
     return table.concat(icons, " ")
 end
 
--- The strip's line: what is listed and where.
+-- The strip's lines: what is listed and where.
 function Panel.stripText(status, catalog, now)
     local parts = {}
     local network = status.network
@@ -159,7 +161,7 @@ function Panel.stripText(status, catalog, now)
     if finder then
         parts[#parts + 1] = finder
     end
-    return table.concat(parts, ns.BrowserWindow.GREY .. "  ·  |r")
+    return table.concat(parts, "\n")
 end
 
 function Methods:own()
@@ -288,8 +290,9 @@ function Methods:buildEditor()
         return { self:postTooltip() }
     end)
     self.cancelButton = window:button(editor, "Cancel", 80, function()
-        self:close()
+        self:cancel()
     end)
+    ns.BrowserWindow.withTooltip(self.cancelButton, { "Drops your changes and goes back to Browse Groups." })
     self.cancelButton:SetPoint("LEFT", self.postButton, "RIGHT", 6, 0)
     self.hint = editor:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     self.hint:SetPoint("LEFT", self.cancelButton, "RIGHT", 12, 0)
@@ -332,16 +335,12 @@ function Methods:buildStrip()
         end
         self.window:refresh()
     end)
-    self.delistButton:SetPoint("RIGHT", strip, "RIGHT", -6, ns.BrowserWindow.CARD_GAP / 2)
-    self.editButton = self.window:button(strip, "Edit", 60, function()
-        self:open()
-    end)
-    self.editButton:SetPoint("RIGHT", self.delistButton, "LEFT", -4, 0)
+    self.delistButton:SetPoint("RIGHT", strip, "RIGHT", -8, ns.BrowserWindow.CARD_GAP / 2)
     local text = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     text:SetPoint("LEFT", strip, "LEFT", 10, ns.BrowserWindow.CARD_GAP / 2)
-    text:SetPoint("RIGHT", self.editButton, "LEFT", -8, 0)
+    text:SetPoint("RIGHT", self.delistButton, "LEFT", -8, 0)
     text:SetJustifyH("LEFT")
-    text:SetWordWrap(false)
+    text:SetSpacing(3)
     self.stripText = text
 end
 
@@ -353,11 +352,6 @@ end
 function Methods:isListed()
     local own = self:own()
     return own ~= nil and own:isListed()
-end
-
--- Whether the strip takes room above the list.
-function Methods:stripShown()
-    return self:isListed() and not self.editing
 end
 
 function Methods:currentDraft()
@@ -400,7 +394,7 @@ function Methods:refreshRoles()
 end
 
 function Methods:refreshEditor()
-    if not self.editing then
+    if not self.shown then
         return
     end
     local own = self:own()
@@ -421,8 +415,12 @@ function Methods:refreshEditor()
     self:refreshPost()
 end
 
--- Opens the editor with the last draft, or what is listed now.
+-- Fills the editor with the last draft, or what is listed now, unless it still holds unposted edits.
 function Methods:open()
+    if self.loaded then
+        return
+    end
+    self.loaded = true
     local saved = self.deps.saved().draft
     self.draft = copyDraft(saved)
     local network = self:own() and self:own():status().network
@@ -430,19 +428,15 @@ function Methods:open()
         self.draft.activities = copyDraft({ activities = network.activities }).activities
         self.draft.title, self.draft.note = network.title, network.note
     end
-    self.editing = true
     self.titleBox:SetText(self.draft.title)
     self.noteBox:SetText(self.draft.note)
     updateCounter(self.titleBox)
     updateCounter(self.noteBox)
-    self.window:refresh()
 end
 
-function Methods:close()
-    self.editing = false
-    self.titleBox:ClearFocus()
-    self.noteBox:ClearFocus()
-    self.window:refresh()
+function Methods:cancel()
+    self.loaded = false
+    self.window:selectTab(ns.BrowserWindow.BROWSE_TAB)
 end
 
 function Methods:post()
@@ -453,29 +447,48 @@ function Methods:post()
     local draft = self:currentDraft()
     if own:post(draft) then
         self.deps.saved().draft = draft
-        self:close()
+        self.titleBox:ClearFocus()
+        self.noteBox:ClearFocus()
+        self.window:refresh()
     end
 end
 
--- Shows the editor or the strip to match the state; true when the list should be hidden.
-function Methods:refresh()
-    self.editor:SetShown(self.editing)
-    self.strip:SetShown(self:stripShown())
-    if self.editing then
-        self:refreshEditor()
-    elseif self.strip:IsShown() then
+-- shown: whether the listing tab is the one open.
+function Methods:refresh(shown)
+    self.shown = shown
+    local listed = shown and self:isListed()
+    self.editor:SetShown(shown)
+    self.strip:SetShown(listed)
+    if not shown then
+        self.titleBox:ClearFocus()
+        self.noteBox:ClearFocus()
+        return
+    end
+    if listed ~= self.editorBelowStrip then
+        self:placeEditor(listed)
+    end
+    if listed then
         self.stripText:SetText(Panel.stripText(self:own():status(), self.deps.catalog(), self.deps.now()))
     end
-    return self.editing
+    self:refreshEditor()
 end
 
--- Places the editor over the list area and the strip on top of it.
+-- The editor fills the tab, below the strip while the player is listed.
+function Methods:placeEditor(belowStrip)
+    local frame, area = self.window.frame, self.area
+    local top = area.top + (belowStrip and (Panel.STRIP_HEIGHT + Panel.STRIP_GAP) or 0)
+    self.editorBelowStrip = belowStrip
+    self.editor:ClearAllPoints()
+    self.editor:SetPoint("TOPLEFT", frame, "TOPLEFT", area.left, -top)
+    self.editor:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -area.right, area.bottom)
+end
+
+-- The listing tab's area within the window.
 function Methods:arrange(left, top, right, bottom)
     local frame = self.window.frame
-    self.editor:ClearAllPoints()
-    self.editor:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
-    self.editor:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -right, bottom)
+    self.area = { left = left, top = top, right = right, bottom = bottom }
     self.strip:ClearAllPoints()
     self.strip:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
     self.strip:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -right, -top)
+    self:placeEditor(self.editorBelowStrip == true)
 end

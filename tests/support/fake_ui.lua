@@ -100,6 +100,26 @@ function Widget:IsShown()
     return self.shown
 end
 
+-- Shown along with every parent.
+function Widget:IsVisible()
+    local widget = self
+    while widget do
+        if not widget.shown then
+            return false
+        end
+        widget = widget.parent
+    end
+    return true
+end
+
+function Widget:SetID(id)
+    self.id = id
+end
+
+function Widget:GetID()
+    return self.id or 0
+end
+
 function Widget:SetScript(script, handler)
     self.scripts[script] = handler
 end
@@ -145,8 +165,13 @@ function Widget:type(text)
     self:fire("OnTextChanged", true)
 end
 
+-- Fires OnEnable or OnDisable when the state changes, as the game does.
 function Widget:SetEnabled(enabled)
+    local was = self.enabled
     self.enabled = enabled == true
+    if was ~= self.enabled then
+        self:fire(self.enabled and "OnEnable" or "OnDisable")
+    end
 end
 
 function Widget:IsEnabled()
@@ -191,6 +216,7 @@ for _, method in ipairs({
     "SetWordWrap",
     "SetScrollChild",
     "SetHeightToFit",
+    "SetSpacing",
 }) do
     Widget[method] = function() end
 end
@@ -349,6 +375,17 @@ local TEMPLATE_PARTS = {
     WowStyle1DropdownTemplate = function(_, widget)
         textures(widget, { "Background" })
     end,
+    PanelTabButtonTemplate = function(_, widget)
+        local parts = { "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive" }
+        textures(widget, parts)
+        widget.TabTextures = {}
+        for index, key in ipairs(parts) do
+            widget.TabTextures[index] = widget[key]
+        end
+        widget.Text = widget:CreateFontString()
+        widget.parent.Tabs = widget.parent.Tabs or {}
+        table.insert(widget.parent.Tabs, widget)
+    end,
 }
 
 -- A menu description that records what a dropdown's generator builds.
@@ -450,6 +487,19 @@ function FakeUI.install(globals, plain)
     globals.UISpecialFrames = {}
     globals.ButtonFrameTemplate_HidePortrait = function(frame)
         frame.portraitHidden = true
+    end
+    globals.PanelTemplates_SetNumTabs = function(frame, count)
+        frame.numTabs = count
+    end
+    -- The selected tab is disabled, as in the game, so clicking it again does nothing.
+    globals.PanelTemplates_SetTab = function(frame, id)
+        frame.selectedTab = id
+        for index = 1, frame.numTabs or 0 do
+            frame.Tabs[index]:SetEnabled(index ~= id)
+        end
+    end
+    globals.PanelTemplates_TabResize = function(tab)
+        tab.resized = (tab.resized or 0) + 1
     end
     globals.GameTooltip = {
         SetOwner = function(_, owner)

@@ -35,6 +35,14 @@ local function list(client)
     return client.ui.all("WowScrollBoxList")[1]
 end
 
+local function tab(client, id)
+    return client.globals["PartyForgeBrowserFrameTab" .. id]
+end
+
+local function openListing(client)
+    tab(client, 2):Click()
+end
+
 local function roleChecks(client)
     local out = {}
     for _, check in ipairs(client.ui.all("UICheckButtonTemplate")) do
@@ -60,8 +68,16 @@ local function strip(client)
     return button(client, "Delist").parent
 end
 
+local function stripLine(client)
+    for _, widget in ipairs(client.ui.created) do
+        if widget.kind == "FontString" and widget.parent == strip(client) then
+            return widget.text
+        end
+    end
+end
+
 local function fillSolo(client)
-    button(client, "My listing"):Click()
+    openListing(client)
     chooseActivity(client, "Dungeons", "Blackrock Depths")
     roleChecks(client).healer:Click()
     local title, note = boxes(client)
@@ -69,25 +85,66 @@ local function fillSolo(client)
     note:type("No rush, know the place")
 end
 
-describe("My listing editor", function()
-    it("takes the list's place until it is cancelled", function()
+describe("Listing tab", function()
+    it("opens on Browse Groups, beside a Create Listing tab", function()
         local _, ji = setup()
 
-        button(ji, "My listing"):Click()
+        assert.are.equal("Browse Groups", tab(ji, 1):GetText())
+        assert.are.equal("Create Listing", tab(ji, 2):GetText())
+        assert.is_false(tab(ji, 1):IsEnabled())
+        assert.is_true(list(ji):IsVisible())
+        assert.is_false(button(ji, "Post").parent:IsShown())
+    end)
 
-        assert.is_false(list(ji):IsShown())
+    it("swaps the browser for the editor, and Cancel goes back to Browse Groups", function()
+        local _, ji = setup()
+
+        openListing(ji)
+
+        assert.is_false(list(ji):IsVisible())
+        assert.is_false(ji.ui.find("SearchBoxTemplate"):IsVisible())
         local editor = button(ji, "Post").parent
         assert.is_true(editor:IsShown())
+        assert.is_false(tab(ji, 2):IsEnabled())
         assert.are.equal("Choose activities", activityDropdown(ji).text)
         button(ji, "Cancel"):Click()
         assert.is_false(editor:IsShown())
-        assert.is_true(list(ji):IsShown())
+        assert.is_true(list(ji):IsVisible())
+        assert.is_false(tab(ji, 1):IsEnabled())
+    end)
+
+    it("keeps unposted edits across tabs until Cancel drops them", function()
+        local _, ji = setup()
+        openListing(ji)
+        local title = boxes(ji)
+        title:type("Healer LF BRD")
+
+        title.focused = true
+        tab(ji, 1):Click()
+        assert.is_false(title.focused)
+        openListing(ji)
+        assert.are.equal("Healer LF BRD", title:GetText())
+
+        button(ji, "Cancel"):Click()
+        openListing(ji)
+        assert.are.equal("", title:GetText())
+    end)
+
+    it("goes back to Browse Groups each time the window opens", function()
+        local _, ji = setup()
+        openListing(ji)
+
+        ji.globals.SlashCmdList.PARTYFORGE("")
+        ji.globals.SlashCmdList.PARTYFORGE("")
+
+        assert.is_false(tab(ji, 1):IsEnabled())
+        assert.is_true(list(ji):IsVisible())
     end)
 
     it("greys out the roles the player's class can't play", function()
         local _, ji = setup({ class = "MAGE", classRoles = { tank = false, healer = false, damage = true } })
 
-        button(ji, "My listing"):Click()
+        openListing(ji)
 
         local checks = roleChecks(ji)
         assert.is_false(checks.tank:IsEnabled())
@@ -101,7 +158,7 @@ describe("My listing editor", function()
 
     it("explains why Post is off until the listing is complete", function()
         local _, ji = setup()
-        button(ji, "My listing"):Click()
+        openListing(ji)
         local post = button(ji, "Post")
 
         assert.is_false(post:IsEnabled())
@@ -115,7 +172,7 @@ describe("My listing editor", function()
 
     it("offers at most three activities", function()
         local _, ji = setup()
-        button(ji, "My listing"):Click()
+        openListing(ji)
         for _, name in ipairs({ "Blackrock Depths", "Lower Blackrock Spire", "Dire Maul (East)" }) do
             chooseActivity(ji, "Dungeons", name)
         end
@@ -128,7 +185,7 @@ describe("My listing editor", function()
 
     it("counts letters and keeps title and note to OpenGroup's limits", function()
         local _, ji = setup()
-        button(ji, "My listing"):Click()
+        openListing(ji)
         local title, note = boxes(ji)
 
         title:type("Healer LF BRD")
@@ -140,7 +197,7 @@ describe("My listing editor", function()
 
     it("says where the note shows", function()
         local _, ji = setup()
-        button(ji, "My listing"):Click()
+        openListing(ji)
 
         local help
         for _, widget in ipairs(ji.ui.created) do
@@ -153,30 +210,33 @@ describe("My listing editor", function()
         assert.are.same(Panel.NOTE_HELP, { tooltip[1], tooltip[2], tooltip[3] })
     end)
 
-    it("posts to OpenGroup and the game's Group Finder, then shows what is listed above the list", function()
+    it("posts to OpenGroup and the game's Group Finder, then shows what is listed above the editor", function()
         local world, ji, bo = setup()
         fillSolo(ji)
 
         button(ji, "Post"):Click()
         world.advance(1)
-        ji.globals.SlashCmdList.PARTYFORGE("")
-        ji.globals.SlashCmdList.PARTYFORGE("")
 
         local listing = bo.api().Discovery.get("opengroup:Ji Unit")
         assert.are.equal("No rush, know the place", listing.note.text)
         assert.are.equal("CreateListing", ji.options.finder.calls[#ji.options.finder.calls].kind)
-        assert.is_true(list(ji):IsShown())
-        local text = ""
-        for _, widget in ipairs(ji.ui.created) do
-            if widget.kind == "FontString" and widget.parent == strip(ji) then
-                text = widget.text
-            end
-        end
+        assert.is_false(tab(ji, 2):IsEnabled())
+        assert.are.equal("Edit Listing", tab(ji, 2):GetText())
+        local text = stripLine(ji)
+        assert.is_truthy(text:find("Group Finder: posting...", 1, true))
+        world.advance(ns.BrowserWindow.AGE_REFRESH_TICKS)
+        text = stripLine(ji)
         assert.is_truthy(text:find("Healer LF BRD", 1, true))
-        assert.is_truthy(text:find("OpenGroup: sent to 1 user, 1s ago", 1, true))
+        assert.is_truthy(text:find("\nOpenGroup: sent to 1 user, %ds ago\n"))
         assert.is_truthy(text:find("Group Finder: listed", 1, true))
         assert.is_true(strip(ji):IsShown())
-        assert.are.equal(-(90 + Panel.STRIP_HEIGHT), list(ji).points[1][5])
+        local editor = button(ji, "Update").parent
+        assert.are.equal(-(30 + Panel.STRIP_HEIGHT + Panel.STRIP_GAP), editor.points[1][5])
+
+        tab(ji, 1):Click()
+        assert.is_false(strip(ji):IsShown())
+        assert.is_true(list(ji):IsVisible())
+        assert.are.equal(-90, list(ji).points[1][5])
     end)
 
     it("reopens with what was posted and delists from both", function()
@@ -185,29 +245,28 @@ describe("My listing editor", function()
         button(ji, "Post"):Click()
         world.advance(1)
 
-        button(ji, "Edit"):Click()
+        tab(ji, 1):Click()
+        openListing(ji)
         local title = boxes(ji)
         assert.are.equal("Healer LF BRD", title:GetText())
         assert.are.equal("Blackrock Depths", activityDropdown(ji).text)
         assert.is_true(roleChecks(ji).healer:GetChecked())
         assert.are.equal("Update", button(ji, "Update").text)
-        button(ji, "Cancel"):Click()
 
         button(ji, "Delist"):Click()
         world.advance(1)
-        ji.globals.SlashCmdList.PARTYFORGE("")
-        ji.globals.SlashCmdList.PARTYFORGE("")
 
         assert.is_nil(bo.api().Discovery.get("opengroup:Ji Unit"))
         assert.are.equal("RemoveListing", ji.options.finder.calls[#ji.options.finder.calls].kind)
         assert.is_false(strip(ji):IsShown())
-        assert.are.equal(-90, list(ji).points[1][5])
+        assert.are.equal("Create Listing", tab(ji, 2):GetText())
+        assert.are.equal(-30, button(ji, "Post").parent.points[1][5])
     end)
 
     it("lists a group without a roles choice", function()
         local _, ji = setup({ groupSize = 3, party = { { class = "WARRIOR", role = "TANK" }, { class = "MAGE" } } })
 
-        button(ji, "My listing"):Click()
+        openListing(ji)
 
         assert.is_false(roleChecks(ji).tank.parent:IsShown())
         local heading

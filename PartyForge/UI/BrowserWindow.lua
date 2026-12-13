@@ -1,9 +1,10 @@
 local _, ns = ...
 
--- The Party Finder browser: filters and the Group Finder search on top, Groups and Players sections
--- of listing cards, and the sources' status at the bottom. Hovering a card shows its details beside
--- the window. Built on first open from the game's own templates; what it shows comes from
--- BrowserModel.
+-- The Party Finder browser. Two tabs, as in the game's Group Finder: Browse Groups, with filters and
+-- the Group Finder search on top and Groups and Players sections of listing cards, and the player's
+-- own listing (ListingPanel). The sources' status shows at the bottom of both. Hovering a card shows
+-- its details beside the window. Built on first open from the game's own templates; what it shows
+-- comes from BrowserModel.
 local Window = {
     NAME = "PartyForgeBrowserFrame",
     WIDTH = 860,
@@ -17,6 +18,7 @@ local Window = {
     TOP_ROW_Y = -32,
     SECOND_ROW_Y = -60,
     LIST_TOP = 90,
+    PAGE_TOP = 30,
     LIST_BOTTOM = 30,
     SEARCH_BOX_MIN_WIDTH = 120,
     CARD_HEIGHT = 66,
@@ -46,6 +48,10 @@ local Window = {
     HEADER_ACCENT_WIDTH = 3,
     SETTINGS_ICON = "GM-icon-settings",
     SETTINGS_SIZE = 18,
+    BROWSE_TAB = 1,
+    LISTING_TAB = 2,
+    TAB_LABELS = { "Browse Groups", "Create Listing" },
+    EDIT_LISTING_LABEL = "Edit Listing",
 }
 ns.BrowserWindow = Window
 
@@ -62,7 +68,7 @@ Methods.__index = Methods
 --   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name); openSettings()
 --   ownListing() -> OwnListing|nil
 function Window.new(deps)
-    return setmetatable({ deps = deps, rows = {}, ticks = 0, revision = -1 }, Methods)
+    return setmetatable({ deps = deps, rows = {}, ticks = 0, revision = -1, tab = Window.BROWSE_TAB }, Methods)
 end
 
 function Methods:saved()
@@ -181,7 +187,7 @@ end
 Window.withTooltip = withTooltip
 
 function Methods:dropdown(width, generator)
-    local dropdown = CreateFrame("DropdownButton", nil, self.frame, "WowStyle1DropdownTemplate")
+    local dropdown = CreateFrame("DropdownButton", nil, self.browsePage, "WowStyle1DropdownTemplate")
     dropdown:SetWidth(width)
     dropdown:SetupMenu(generator)
     self.deps.skin:apply("dropdown", dropdown)
@@ -226,8 +232,8 @@ local function colorEdges(edges, color)
 end
 
 function Methods:buildFilters()
-    local frame, state = self.frame, self.state
-    local search = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
+    local page, state = self.browsePage, self.state
+    local search = CreateFrame("EditBox", nil, page, "SearchBoxTemplate")
     search:SetHeight(20)
     search:SetAutoFocus(false)
     search:HookScript("OnTextChanged", function(box)
@@ -297,7 +303,7 @@ function Methods:buildFilters()
         end
     end)
 
-    self.resetButton = self:button(frame, "Reset", 64, function()
+    self.resetButton = self:button(page, "Reset", 64, function()
         local collapsed = state.collapsed
         self.state = Model.defaultState()
         self.state.collapsed = collapsed
@@ -318,13 +324,7 @@ function Methods:buildFilters()
             end, sort.column)
         end
     end)
-    self.sortDropdown:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PADDING, Window.SECOND_ROW_Y)
-
-    self.myListingButton = self:button(frame, "My listing", 96, function()
-        self.listing:open()
-    end)
-    self.myListingButton:SetPoint("LEFT", self.sortDropdown, "RIGHT", Window.GAP, 0)
-    withTooltip(self.myListingButton, { "Post your own listing, or change it." })
+    self.sortDropdown:SetPoint("TOPLEFT", self.frame, "TOPLEFT", Window.PADDING, Window.SECOND_ROW_Y)
 end
 
 -- The Group Finder search: a category and the button that runs it.
@@ -338,7 +338,7 @@ function Methods:buildSearch()
             end, category.id)
         end
     end)
-    self.searchButton = self:button(self.frame, "Search", 76, function()
+    self.searchButton = self:button(self.browsePage, "Search", 76, function()
         local ok = self.deps.canSearch()
         if ok then
             self.deps.search(self:searchCategory())
@@ -646,9 +646,9 @@ function Methods:initHeader(header, entry)
 end
 
 function Methods:buildList()
-    local frame = self.frame
-    local scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
-    local scrollBar = CreateFrame("EventFrame", nil, frame, "MinimalScrollBar")
+    local page = self.browsePage
+    local scrollBox = CreateFrame("Frame", nil, page, "WowScrollBoxList")
+    local scrollBar = CreateFrame("EventFrame", nil, page, "MinimalScrollBar")
     local view = CreateScrollBoxListLinearView()
     view:SetElementExtentCalculator(function(_, entry)
         return entry.header and (Window.HEADER_HEIGHT + Window.CARD_GAP) or (Window.CARD_HEIGHT + Window.CARD_GAP)
@@ -668,7 +668,7 @@ function Methods:buildList()
     self.deps.skin:apply("scrollBar", scrollBar)
     self.scrollBox, self.scrollBar = scrollBox, scrollBar
 
-    local empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    local empty = page:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     empty:SetPoint("TOPLEFT", scrollBox, "TOPLEFT", 20, -24)
     empty:SetPoint("RIGHT", scrollBox, "RIGHT", -20, 0)
     empty:SetJustifyH("LEFT")
@@ -692,15 +692,55 @@ function Methods:buildStatus()
     end)
 end
 
--- Places the top row, the own-listing parts and the list for the current size.
+-- Tabs along the bottom edge, as on the game's own windows.
+function Methods:buildTabs()
+    local frame = self.frame
+    self.tabs = {}
+    for id, text in ipairs(Window.TAB_LABELS) do
+        local tab = CreateFrame("Button", Window.NAME .. "Tab" .. id, frame, "PanelTabButtonTemplate")
+        tab:SetID(id)
+        tab:SetText(text)
+        tab:SetScript("OnClick", function()
+            self:selectTab(id)
+        end)
+        self.deps.skin:apply("tab", tab)
+        self.tabs[id] = tab
+    end
+    self.tabs[1]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 11, 2)
+    PanelTemplates_SetNumTabs(frame, #self.tabs)
+    PanelTemplates_SetTab(frame, self.tab)
+end
+
+function Methods:selectTab(id)
+    self.tab = id
+    PanelTemplates_SetTab(self.frame, id)
+    if id == Window.LISTING_TAB then
+        self.listing:open()
+    end
+    self:arrange()
+    self:refresh()
+end
+
+function Methods:refreshTabs()
+    local label = self.listing:isListed() and Window.EDIT_LISTING_LABEL or Window.TAB_LABELS[Window.LISTING_TAB]
+    local tab = self.tabs[Window.LISTING_TAB]
+    if tab:GetText() ~= label then
+        tab:SetText(label)
+        PanelTemplates_TabResize(tab, 0)
+    end
+end
+
+-- Places the top row, the list and the listing tab's parts for the current size.
 function Methods:arrange()
     local frame, pad = self.frame, Window.PADDING
+    local top = self.tab == Window.BROWSE_TAB and Window.LIST_TOP or Window.PAGE_TOP
+    frame.Inset:ClearAllPoints()
+    frame.Inset:SetPoint("TOPLEFT", frame, "TOPLEFT", pad - 4, -(top - 4))
+    frame.Inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(pad - 4), Window.LIST_BOTTOM - 4)
     self:arrangeTopRow()
-    self.listing:arrange(pad, Window.LIST_TOP, pad + 16, Window.LIST_BOTTOM)
-    self.stripShown = self.listing:stripShown()
-    local top = Window.LIST_TOP + (self.stripShown and ns.ListingPanel.STRIP_HEIGHT or 0)
+    self.listing:arrange(pad, Window.PAGE_TOP, pad + 16, Window.LIST_BOTTOM)
     self.scrollBox:ClearAllPoints()
-    self.scrollBox:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -top)
+    self.scrollBox:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -Window.LIST_TOP)
     self.scrollBox:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(pad + 16), Window.LIST_BOTTOM)
     self.scrollBar:ClearAllPoints()
     self.scrollBar:SetPoint("TOPLEFT", self.scrollBox, "TOPRIGHT", 6, 0)
@@ -726,9 +766,6 @@ function Methods:build()
         frame:StopMovingOrSizing()
         self:savePlacement()
     end)
-    frame.Inset:ClearAllPoints()
-    frame.Inset:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PADDING - 4, -(Window.LIST_TOP - 4))
-    frame.Inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(Window.PADDING - 4), Window.LIST_BOTTOM - 4)
     table.insert(UISpecialFrames, Window.NAME)
     self.deps.skin:apply("window", frame)
     self.deps.skin:apply("closeButton", frame.CloseButton)
@@ -736,11 +773,14 @@ function Methods:build()
     self:buildSettingsButton()
     self:applyScale()
 
+    self.browsePage = CreateFrame("Frame", nil, frame)
+    self.browsePage:SetAllPoints(frame)
     self.listing = ns.ListingPanel.new(self)
     self:buildFilters()
     self:buildList()
     self.listing:build()
     self:buildStatus()
+    self:buildTabs()
     self:restorePlacement()
     self.searchBox:SetText(self.state.text)
 
@@ -749,7 +789,7 @@ function Methods:build()
         self:refresh()
     end)
     frame:SetScript("OnShow", function()
-        self:refresh()
+        self:selectTab(Window.BROWSE_TAB)
     end)
     self:arrange()
     C_Timer.NewTicker(Window.TICK_SECONDS, function()
@@ -834,14 +874,11 @@ function Methods:refresh()
     local total = store and store:size() or 0
     local sources = deps.sources()
     local empty = Model.emptyText(total, #self.rows, sources, deps.peerCount())
-    local editing = self.listing:refresh()
-    if self.listing:stripShown() ~= self.stripShown then
-        self:arrange()
-    end
-    self.scrollBox:SetShown(not editing)
-    self.scrollBar:SetShown(not editing)
+    self.browsePage:SetShown(self.tab == Window.BROWSE_TAB)
+    self.listing:refresh(self.tab == Window.LISTING_TAB)
+    self:refreshTabs()
     self.emptyText:SetText(empty or "")
-    self.emptyText:SetShown(empty ~= nil and not editing)
+    self.emptyText:SetShown(empty ~= nil)
     self.statusText:SetText(Model.statusText(sources, deps.peerCount(), deps.now()))
     self:refreshFilters()
     self:refreshSearchButton()

@@ -470,7 +470,13 @@ describe("Browser window skins", function()
     it("hands its frames to ElvUI when it is loaded", function()
         local calls = {}
         local skins = {}
-        for _, handler in ipairs({ "HandlePortraitFrame", "HandleButton", "HandleDropDownBox", "HandleEditBox" }) do
+        for _, handler in ipairs({
+            "HandlePortraitFrame",
+            "HandleButton",
+            "HandleDropDownBox",
+            "HandleEditBox",
+            "HandleTab",
+        }) do
             skins[handler] = function(_, frame)
                 calls[handler] = (calls[handler] or 0) + 1
                 assert.is_table(frame)
@@ -491,7 +497,8 @@ describe("Browser window skins", function()
         assert.are.equal(1, calls.HandlePortraitFrame)
         assert.are.equal(3, calls.HandleEditBox)
         assert.are.equal(6, calls.HandleDropDownBox)
-        assert.are.equal(9, calls.HandleButton)
+        assert.are.equal(7, calls.HandleButton)
+        assert.are.equal(2, calls.HandleTab)
         assert.are.same({ look = "auto", suite = "ElvUI" }, client.api().UI.skin())
     end)
 
@@ -522,6 +529,15 @@ describe("Browser window skins", function()
         assert.are.same(Look.PALETTE.cardHover, card.edges[1].color)
         card:fire("OnLeave")
         assert.are.same(Look.PALETTE.cardBorder, card.edges[1].color)
+        local browse, listing = client.globals.PartyForgeBrowserFrameTab1, client.globals.PartyForgeBrowserFrameTab2
+        assert.are.equal(0, browse.Left.alpha)
+        assert.are.equal(0, listing.MiddleActive.alpha)
+        assert.is_true(browse.forgeAccent:IsShown())
+        assert.is_false(listing.forgeAccent:IsShown())
+        listing:Click()
+        assert.is_false(browse.forgeAccent:IsShown())
+        assert.is_true(listing.forgeAccent:IsShown())
+        browse:Click()
         assert.are.equal("|cffffcf99Groups - 1|r", headers(client)[1])
         assert.is_true(hasColor(client, entries(client)[1], Look.PALETTE.headerAccent))
         assert.is_false(hasColor(client, cards(client)[1], Look.PALETTE.headerAccent))
