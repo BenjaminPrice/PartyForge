@@ -56,6 +56,7 @@ Tabs under the window switch between **Browse Groups** (where the window opens) 
 
 The **Create Listing** tab, named **Edit Listing** while you are listed as in the game's Group Finder, holds the listing editor:
 
+- **Activities** show their suggested levels, and the menu starts with the dungeons and raids for your level.
 - **On your own:** up to three activities from one Group Finder category, the roles you play (roles your class can't play are greyed out), a title of up to 40 characters and a note of up to 60. Your level and class are added for you.
 - **As a party leader:** activities, title and note. The roles your group needs come from your party's assigned roles, as in the game's Group Finder (one tank, one healer and three damage; members without a role count as damage), along with the party's size, classes and levels. Only the leader can post for a party.
 

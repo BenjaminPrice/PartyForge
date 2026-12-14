@@ -19,6 +19,8 @@ local Panel = {
     TITLE_LETTERS = 40,
     NOTE_LETTERS = 60,
     HELP_ICON = "Interface\\Common\\help-i",
+    FOR_LEVEL = "For your level (%d)",
+    NOTHING_FOR_LEVEL = "No dungeons or raids for your level",
     HELP_SIZE = 20,
     STRIP_FILL = { 0.1, 0.16, 0.07, 0.95 },
     STRIP_BORDER = { 0.33, 0.52, 0.18, 1 },
@@ -199,23 +201,45 @@ local function updateCounter(box)
     box.counter:SetText(string.format("%d/%d", countLetters(box:GetText() or ""), box.letters))
 end
 
+-- An activity's menu text: its name and, in grey, its suggested levels.
+function Panel.activityText(activity)
+    local levels = Model.levelText(activity)
+    return levels and (activity.name .. "  " .. ns.BrowserWindow.GREY .. levels .. "|r") or activity.name
+end
+
+function Methods:activityEntry(menu, activity, catalog)
+    local entry = menu:CreateCheckbox(Panel.activityText(activity), function(id)
+        return indexOf(self.draft.activities, id) ~= nil
+    end, function(id)
+        Panel.toggleActivity(self.draft, id, catalog)
+        self:refreshEditor()
+    end, activity.id)
+    if not Panel.canAddActivity(self.draft, activity.id, catalog) then
+        entry:SetEnabled(false)
+        entry:SetTooltip(function(tooltip)
+            tooltip:SetText("Up to three activities.")
+        end)
+    end
+end
+
+-- First the dungeons and raids for the player's level, then every activity by category.
 function Methods:activityMenu(root)
     local catalog = self.deps.catalog()
+    local level = self.deps.player().level
+    local suitable = Model.suitableActivities(catalog, level)
+    if level then
+        local submenu = root:CreateButton(string.format(Panel.FOR_LEVEL, level))
+        for _, id in ipairs(suitable) do
+            self:activityEntry(submenu, catalog:get(id), catalog)
+        end
+        if #suitable == 0 then
+            submenu:CreateButton(Panel.NOTHING_FOR_LEVEL):SetEnabled(false)
+        end
+    end
     for _, category in ipairs(Model.activityMenu(catalog)) do
         local submenu = root:CreateButton(category.name)
         for _, activity in ipairs(category.activities) do
-            local entry = submenu:CreateCheckbox(activity.name, function(id)
-                return indexOf(self.draft.activities, id) ~= nil
-            end, function(id)
-                Panel.toggleActivity(self.draft, id, catalog)
-                self:refreshEditor()
-            end, activity.id)
-            if not Panel.canAddActivity(self.draft, activity.id, catalog) then
-                entry:SetEnabled(false)
-                entry:SetTooltip(function(tooltip)
-                    tooltip:SetText("Up to three activities.")
-                end)
-            end
+            self:activityEntry(submenu, activity, catalog)
         end
     end
 end

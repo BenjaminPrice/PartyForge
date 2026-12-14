@@ -490,13 +490,15 @@ function BrowserModel.hasActivity(state, id)
     return false
 end
 
--- Categories with their activities for the activity menu: { { id, name, activities = { { id, name } } } }.
+-- Categories with their activities for the activity menu:
+-- { { id, name, activities = { { id, name, levelMin, levelMax } } } }.
 function BrowserModel.activityMenu(catalog)
     local byCategory = {}
     for _, activity in ipairs(catalog:list()) do
         local list = byCategory[activity.categoryID] or {}
         byCategory[activity.categoryID] = list
-        list[#list + 1] = { id = activity.id, name = activity.name }
+        list[#list + 1] =
+            { id = activity.id, name = activity.name, levelMin = activity.levelMin, levelMax = activity.levelMax }
     end
     local menu = {}
     for _, category in ipairs(catalog:categories()) do
@@ -526,6 +528,16 @@ function BrowserModel.suitableActivities(catalog, level)
         end
     end
     return ids
+end
+
+-- "52-60", "52+" or nil, from an activity's suggested levels.
+function BrowserModel.levelText(activity)
+    if not activity.levelMin then
+        return nil
+    elseif activity.levelMax and activity.levelMax ~= activity.levelMin then
+        return string.format("%d-%d", activity.levelMin, activity.levelMax)
+    end
+    return activity.levelMax and tostring(activity.levelMin) or (activity.levelMin .. "+")
 end
 
 function BrowserModel.activityLabel(state, catalog)

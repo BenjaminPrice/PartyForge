@@ -55,8 +55,24 @@ local function activityDropdown(client)
     return client.ui.all("WowStyle1DropdownTemplate")[6]
 end
 
+-- A menu entry by path; activities match by name, before their levels.
+local function activityEntry(client, ...)
+    local current = FakeUI.menu(activityDropdown(client))
+    for _, text in ipairs({ ... }) do
+        local found
+        for _, entry in ipairs(current.entries) do
+            if entry.text == text or entry.text:sub(1, #text + 2) == text .. "  " then
+                found = entry
+            end
+        end
+        assert(found, "no menu entry " .. text)
+        current = found
+    end
+    return current
+end
+
 local function chooseActivity(client, category, name)
-    FakeUI.choose(FakeUI.entry(FakeUI.menu(activityDropdown(client)), category, name))
+    FakeUI.choose(activityEntry(client, category, name))
 end
 
 local function tooltipOf(client, widget)
@@ -177,10 +193,41 @@ describe("Listing tab", function()
             chooseActivity(ji, "Dungeons", name)
         end
 
-        local entry = FakeUI.entry(FakeUI.menu(activityDropdown(ji)), "Dungeons", "Dire Maul (West)")
+        local entry = activityEntry(ji, "Dungeons", "Dire Maul (West)")
         assert.is_false(entry.enabled)
         assert.are.same({ "Up to three activities." }, FakeUI.entryTooltip(entry))
         assert.are.equal("Blackrock Depths, Lower Blackrock Spire, Dire Maul (East)", activityDropdown(ji).text)
+    end)
+
+    it("shows each activity's levels and starts with those for the player's level", function()
+        local _, ji = setup({ level = 57 })
+        openListing(ji)
+
+        local menu = FakeUI.menu(activityDropdown(ji))
+        assert.are.equal("For your level (57)", menu.entries[1].text)
+        local names = {}
+        for _, entry in ipairs(menu.entries[1].entries) do
+            names[#names + 1] = entry.text
+        end
+        assert.is_true(#names > 0)
+        for _, text in ipairs(names) do
+            local low, high = text:match("(%d+)%-(%d+)|r$")
+            assert.is_true(tonumber(low) <= 57 and tonumber(high) >= 57, text)
+        end
+        assert.are.equal("Blackrock Depths  |cff9d9d9d52-60|r", activityEntry(ji, "Dungeons", "Blackrock Depths").text)
+
+        FakeUI.choose(activityEntry(ji, "For your level (57)", "Blackrock Depths"))
+        assert.are.equal("Blackrock Depths", activityDropdown(ji).text)
+    end)
+
+    it("says when nothing suits the player's level", function()
+        local _, ji = setup({ level = 8 })
+        openListing(ji)
+
+        local entry = FakeUI.menu(activityDropdown(ji)).entries[1]
+        assert.are.equal("For your level (8)", entry.text)
+        assert.are.equal("No dungeons or raids for your level", entry.entries[1].text)
+        assert.is_false(entry.entries[1].enabled)
     end)
 
     it("counts letters and keeps title and note to OpenGroup's limits", function()
@@ -309,6 +356,14 @@ describe("Listing activities", function()
         Panel.toggleActivity(draft, 838, catalog)
         assert.are.same({ 838 }, draft.activities)
         assert.are.equal("Onyxia's Lair", Panel.activitiesText(draft.activities, catalog))
+    end)
+
+    it("writes suggested levels as a range, a single level or an open range", function()
+        assert.are.equal("52-60", ns.BrowserModel.levelText({ levelMin = 52, levelMax = 60 }))
+        assert.are.equal("60", ns.BrowserModel.levelText({ levelMin = 60, levelMax = 60 }))
+        assert.are.equal("55+", ns.BrowserModel.levelText({ levelMin = 55 }))
+        assert.is_nil(ns.BrowserModel.levelText({}))
+        assert.are.equal("Custom", Panel.activityText({ name = "Custom" }))
     end)
 
     it("keeps only valid saved drafts", function()
