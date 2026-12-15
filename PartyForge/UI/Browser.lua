@@ -109,7 +109,7 @@ local window = ns.BrowserWindow.new({
         reader:call("C_LFGList", "Search", categoryID, 0, 0)
     end,
     whisper = function(name, text)
-        reader:call("ChatFrameUtil", "SendTellWithMessage", name, text)
+        ns.Whisper.open(reader, name, text)
     end,
     invite = function(name)
         reader:call("C_PartyInfo", "InviteUnit", name)

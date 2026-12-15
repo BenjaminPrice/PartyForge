@@ -273,6 +273,46 @@ describe("Ask to join", function()
     end)
 end)
 
+describe("Whisper", function()
+    -- A whisper-window addon: it closes the chat box and focuses its own input box, which it empties.
+    local function whisperWindow(client)
+        local box = client.globals.CreateFrame("EditBox")
+        local open = client.globals.ChatFrameUtil.SendTellWithMessage
+        client.globals.ChatFrameUtil.SendTellWithMessage = function(...)
+            open(...)
+            box:SetText("")
+            client.ui.focus = box
+        end
+        return box
+    end
+
+    it("moves the text into a whisper window that took the whisper", function()
+        local world, ji = setup()
+        local box = whisperWindow(ji)
+        local text = "Hi! I'd like to join your group."
+
+        ji.ns.Whisper.open(ji.ns.Access.new(ji.globals), "Bo Dax", text)
+        assert.are.equal("", box:GetText())
+        world.advance(1)
+
+        assert.are.equal(text, box:GetText())
+    end)
+
+    it("leaves the chat box and a box the player already typed in alone", function()
+        local world, ji = setup()
+        local reader = ji.ns.Access.new(ji.globals)
+        ji.ns.Whisper.open(reader, "Bo Dax", "Hi!")
+        world.advance(1)
+        assert.are.equal("Hi!", ji.ui.chatBox.text)
+
+        local box = whisperWindow(ji)
+        ji.ns.Whisper.open(reader, "Bo Dax", "Hi!")
+        box:SetText("hello")
+        world.advance(1)
+        assert.are.equal("hello", box:GetText())
+    end)
+end)
+
 describe("Spec", function()
     local function reader(trees)
         return ns.Access.new(trees and GameWorld.talents(trees) or {})

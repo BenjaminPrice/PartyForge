@@ -466,7 +466,8 @@ function FakeUI.selected(entry)
 end
 
 -- Adds the frame API to a client's globals. Frames with no template, name or parent stay with
--- `plain` (the client's event frames). Returns the ui: created widgets, tooltip, whispers, invites.
+-- `plain` (the client's event frames). Returns the ui: created widgets, tooltip, whispers, invites,
+-- chatBox (the open chat box) and focus (the widget with keyboard focus).
 function FakeUI.install(globals, plain)
     local ui = { created = {}, tooltip = {}, whispers = {}, invites = {}, searches = {} }
     globals.CreateFrame = function(kind, name, parent, template)
@@ -562,6 +563,11 @@ function FakeUI.install(globals, plain)
     globals.ChatFrameUtil = globals.ChatFrameUtil or {}
     globals.ChatFrameUtil.SendTellWithMessage = function(name, text)
         ui.whispers[#ui.whispers + 1] = { name = name, text = text }
+        ui.chatBox = { text = text }
+        ui.focus = ui.chatBox
+    end
+    globals.GetCurrentKeyBoardFocus = function()
+        return ui.focus
     end
     globals.C_PartyInfo = {
         InviteUnit = function(name)

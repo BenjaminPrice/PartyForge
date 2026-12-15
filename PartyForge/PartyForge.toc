@@ -15,6 +15,7 @@ Game\Capabilities.lua
 Game\Player.lua
 Game\Party.lua
 Game\Talents.lua
+Game\Whisper.lua
 Game\Shard.lua
 Game\Social.lua
 Game\GroupChat.lua
