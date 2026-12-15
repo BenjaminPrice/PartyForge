@@ -139,7 +139,9 @@ describe("Browser window", function()
         assert.are.equal("PartyForge", frame.title)
         assert.is_true(frame.portraitHidden)
         assert.are.same({ "PartyForgeBrowserFrame" }, client.globals.UISpecialFrames)
-        assert.are.same({}, client.ui.all("UICheckButtonTemplate"))
+        for _, check in ipairs(client.ui.all("UICheckButtonTemplate")) do
+            assert.is_not_nil(check.role)
+        end
         assert.are.same(
             { { "TOPLEFT", frame, "TOPLEFT", 12, -60 } },
             client.ui.all("WowStyle1DropdownTemplate")[5].points
@@ -468,7 +470,13 @@ describe("Browser window skins", function()
     it("hands its frames to ElvUI when it is loaded", function()
         local calls = {}
         local skins = {}
-        for _, handler in ipairs({ "HandlePortraitFrame", "HandleButton", "HandleDropDownBox", "HandleEditBox" }) do
+        for _, handler in ipairs({
+            "HandlePortraitFrame",
+            "HandleButton",
+            "HandleDropDownBox",
+            "HandleEditBox",
+            "HandleTab",
+        }) do
             skins[handler] = function(_, frame)
                 calls[handler] = (calls[handler] or 0) + 1
                 assert.is_table(frame)
@@ -487,9 +495,10 @@ describe("Browser window skins", function()
         client.world.advance(1)
 
         assert.are.equal(1, calls.HandlePortraitFrame)
-        assert.are.equal(1, calls.HandleEditBox)
-        assert.are.equal(5, calls.HandleDropDownBox)
-        assert.are.equal(4, calls.HandleButton)
+        assert.are.equal(3, calls.HandleEditBox)
+        assert.are.equal(6, calls.HandleDropDownBox)
+        assert.are.equal(7, calls.HandleButton)
+        assert.are.equal(2, calls.HandleTab)
         assert.are.same({ look = "auto", suite = "ElvUI" }, client.api().UI.skin())
     end)
 
@@ -520,6 +529,19 @@ describe("Browser window skins", function()
         assert.are.same(Look.PALETTE.cardHover, card.edges[1].color)
         card:fire("OnLeave")
         assert.are.same(Look.PALETTE.cardBorder, card.edges[1].color)
+        local browse, listing = client.globals.PartyForgeBrowserFrameTab1, client.globals.PartyForgeBrowserFrameTab2
+        assert.are.equal(0, browse.Left.alpha)
+        assert.are.equal(0, listing.MiddleActive.alpha)
+        assert.are.equal(browse.selectedTextY, browse.deselectedTextY)
+        assert.is_false(browse.forgePlate.top:IsShown())
+        assert.are.same(Look.WINDOW, browse.forgePlate.base.color)
+        assert.is_true(listing.forgePlate.top:IsShown())
+        assert.are.same(Look.TAB_IDLE, listing.forgePlate.base.color)
+        listing:Click()
+        assert.is_true(browse.forgePlate.top:IsShown())
+        assert.are.same(Look.TAB_IDLE, browse.forgePlate.base.color)
+        assert.is_false(listing.forgePlate.top:IsShown())
+        browse:Click()
         assert.are.equal("|cffffcf99Groups - 1|r", headers(client)[1])
         assert.is_true(hasColor(client, entries(client)[1], Look.PALETTE.headerAccent))
         assert.is_false(hasColor(client, cards(client)[1], Look.PALETTE.headerAccent))

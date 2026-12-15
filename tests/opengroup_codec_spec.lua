@@ -316,6 +316,16 @@ describe("OpenGroup codec decoding matches upstream", function()
 end)
 
 describe("OpenGroup codec input handling", function()
+    it("shortens text without splitting a character", function()
+        local text = "a" .. string.rep("\195\169", 25)
+
+        local cut = Codec.clean(text, 40)
+
+        assert.are.equal("a" .. string.rep("\195\169", 19), cut)
+        assert.are.equal(string.rep("\195\169", 20), Codec.clean(string.rep("\195\169", 25), 40))
+        assert.are.equal("abc", Codec.clean(" abc;", 40):sub(1, 3))
+    end)
+
     it("keeps a missing note distinct from an empty one", function()
         local base = "L1;Leader;1;2;60;5;0;0;PRIEST;7;2;801;0;0;"
 

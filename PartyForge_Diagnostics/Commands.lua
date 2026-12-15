@@ -176,6 +176,27 @@ local function describeProbes(status)
     )
 end
 
+local function describeOwnListing(own)
+    local finder = own and own.finder or {}
+    local game = string.format(
+        "Group Finder %s%s",
+        finder.listed and "listed" or "not listed",
+        (finder.result and finder.result ~= "listed") and (" (" .. finder.result .. ")") or ""
+    )
+    local network = own and own.network
+    if not network then
+        return "  own listing: not on OpenGroup; " .. game
+    end
+    return string.format(
+        "  own listing: %s, seq %d, %d activities, sent to %d users; %s",
+        network.kind,
+        network.seq,
+        #network.activities,
+        network.reached,
+        game
+    )
+end
+
 local function reportNode(status, listings)
     report(
         string.format(
@@ -201,6 +222,7 @@ local function reportNode(status, listings)
         )
     )
     report(describeProbes(status))
+    report(describeOwnListing(status.ownListing))
     local counts = status.listingStats
     report(
         string.format(
@@ -236,6 +258,11 @@ local function withoutNames(status, listings)
         peers[index] = { shard = peer.shard, level = peer.level, version = peer.version, live = peer.live }
     end
     status.peers = peers
+    local network = status.ownListing and status.ownListing.network
+    if network then
+        network.titleLength, network.noteLength = textLength(network.title), textLength(network.note)
+        network.title, network.note = nil, nil
+    end
     status.listings = {}
     for index, listing in ipairs(listings) do
         status.listings[index] = {

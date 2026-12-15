@@ -15,6 +15,7 @@ local Skin = {
         editBox = "EditBox",
         dropdown = "Dropdown",
         scrollBar = "ScrollBar",
+        tab = "Tab",
     },
     ELVUI = {
         window = "HandlePortraitFrame",
@@ -25,6 +26,7 @@ local Skin = {
         editBox = "HandleEditBox",
         dropdown = "HandleDropDownBox",
         scrollBar = "HandleTrimScrollBar",
+        tab = "HandleTab",
     },
 }
 ns.Skin = Skin

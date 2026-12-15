@@ -21,6 +21,10 @@ local ForgeLook = {
     CONTROL_EDGE = { 0.290, 0.243, 0.200, 1 },
     ACCENT = { 0.784, 0.392, 0.165, 1 },
     TITLE_HEIGHT = 22,
+    TAB_IDLE = { 0.047, 0.043, 0.039, 0.95 },
+    TAB_OVERLAP = 4,
+    TAB_BOTTOM = 9,
+    TAB_TEXT_Y = 6,
 }
 ns.ForgeLook = ForgeLook
 
@@ -125,6 +129,36 @@ function Paint.dropdown(dropdown)
     hide(dropdown, { "Background" })
     local edges = panel(dropdown, ForgeLook.CONTROL, ForgeLook.CONTROL_EDGE)
     hoverEdges(dropdown, edges, ForgeLook.CONTROL_EDGE)
+end
+
+-- A plate reaching up over the window's bottom edge. The open tab, which the game disables, takes
+-- the window's colour without a top edge so it joins the window; the others are darker. The text
+-- keeps one place in both states.
+function Paint.tab(tab)
+    for _, texture in ipairs(tab.TabTextures or {}) do
+        texture:SetAlpha(0)
+    end
+    local plate = CreateFrame("Frame", nil, tab)
+    plate:SetPoint("TOPLEFT", tab, "TOPLEFT", 2, ForgeLook.TAB_OVERLAP)
+    plate:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", -2, ForgeLook.TAB_BOTTOM)
+    plate:SetFrameLevel(math.max(0, tab:GetFrameLevel() - 1))
+    local base = fill(plate, ForgeLook.TAB_IDLE)
+    base:SetAllPoints(plate)
+    local top = outline(plate, ForgeLook.EDGE)[1]
+    tab.selectedTextY = ForgeLook.TAB_TEXT_Y
+    tab.deselectedTextY = ForgeLook.TAB_TEXT_Y
+    local function show(open)
+        base:SetColorTexture(unpack(open and ForgeLook.WINDOW or ForgeLook.TAB_IDLE))
+        top:SetShown(not open)
+    end
+    show(not tab:IsEnabled())
+    tab.forgePlate = { base = base, top = top }
+    tab:HookScript("OnDisable", function()
+        show(true)
+    end)
+    tab:HookScript("OnEnable", function()
+        show(false)
+    end)
 end
 
 -- kind: a Skin kind; kinds without a painter keep the game's look.
