@@ -1,35 +1,67 @@
 local _, ns = ...
 
--- The player's specialization name ("Holy"), from the game's primary talent tree, or else the tree
--- with the most points spent. nil when the game doesn't say or no points are spent.
-local Talents = { MAX_TREES = 4 }
+-- The player's specialization name ("Holy"): the talent tree group of the active spec group with
+-- the most points spent, as the talent window's tree headers show them. nil when the game doesn't
+-- say or no points are spent.
+local Talents = {}
 ns.Talents = Talents
 
-local function treeInfo(reader, index)
-    local read = reader:call("C_SpecializationInfo", "GetSpecializationInfo", index)
+local function value(reader, namespace, name, ...)
+    local read = reader:call(namespace, name, ...)
     if read.status ~= ns.Access.AVAILABLE then
         return nil
     end
-    local name, points = read.values[2], read.values[7]
-    if type(name) ~= "string" or name == "" then
+    return read.value
+end
+
+local function activeConfig(reader)
+    local group = value(reader, "C_SpecializationInfo", "GetActiveSpecGroup")
+    if type(group) ~= "number" then
         return nil
     end
-    return name, type(points) == "number" and points or 0
+    local configID = value(reader, "C_SpecializationInfo", "GetCombatConfigIDForSpecGroup", group)
+    if type(configID) ~= "number" then
+        return nil
+    end
+    local info = value(reader, "C_Traits", "GetConfigInfo", configID)
+    local treeID = type(info) == "table" and type(info.treeIDs) == "table" and info.treeIDs[1]
+    if type(treeID) ~= "number" then
+        return nil
+    end
+    return configID, treeID
+end
+
+local function spentByGroup(reader, configID, groupIDs)
+    local spent = {}
+    local infos = value(reader, "C_Traits", "GetGroupCurrencyInfo", configID, groupIDs)
+    for _, info in ipairs(type(infos) == "table" and infos or {}) do
+        local currency = type(info.currencyInfos) == "table" and info.currencyInfos[1]
+        if currency and type(currency.spent) == "number" then
+            spent[info.traitNodeGroupID] = currency.spent
+        end
+    end
+    return spent
 end
 
 function Talents.spec(reader)
-    local primary = reader:call("C_SpecializationInfo", "GetSpecialization")
-    if primary.status == ns.Access.AVAILABLE and type(primary.value) == "number" and primary.value > 0 then
-        local name, points = treeInfo(reader, primary.value)
-        if name and points > 0 then
-            return name
-        end
+    local configID, treeID = activeConfig(reader)
+    if not configID then
+        return nil
     end
+    local groups = value(reader, "C_Traits", "GetGroupDisplayInfoByTreeID", treeID)
+    if type(groups) ~= "table" then
+        return nil
+    end
+    local groupIDs = {}
+    for _, group in ipairs(groups) do
+        groupIDs[#groupIDs + 1] = group.groupID
+    end
+    local spent = spentByGroup(reader, configID, groupIDs)
     local best, most = nil, 0
-    for index = 1, Talents.MAX_TREES do
-        local name, points = treeInfo(reader, index)
-        if name and points > most then
-            best, most = name, points
+    for _, group in ipairs(groups) do
+        local points = spent[group.groupID] or 0
+        if type(group.displayName) == "string" and group.displayName ~= "" and points > most then
+            best, most = group.displayName, points
         end
     end
     return best

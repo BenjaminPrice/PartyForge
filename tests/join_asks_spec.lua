@@ -6,7 +6,7 @@ local loader = require("support.addon_loader")
 local ns = loader.load("PartyForge", loader.partyForgeGlobals())
 local JoinAsks = ns.JoinAsks
 
-local HOLY = { primary = 2, trees = { { "Discipline", 5 }, { "Holy", 31 }, { "Shadow", 0 } } }
+local HOLY = { { "Discipline", 5 }, { "Holy", 31 }, { "Shadow", 0 } }
 
 -- bo leads a listed group of two; ji, a solo Priest, browses it. Both run PartyForge in one guild.
 local function setup(jiOptions, boOptions)
@@ -274,36 +274,20 @@ describe("Ask to join", function()
 end)
 
 describe("Spec", function()
-    local function reader(spec)
-        local globals = {}
-        if spec then
-            globals.C_SpecializationInfo = {
-                GetSpecialization = function()
-                    return spec.primary or 0
-                end,
-                GetSpecializationInfo = function(index)
-                    local tree = spec.trees[index]
-                    if tree then
-                        return index, tree[1], "", 0, nil, 1, tree[2]
-                    end
-                    return 0, nil, nil, nil, nil, nil, 0
-                end,
-            }
-        end
-        return ns.Access.new(globals)
+    local function reader(trees)
+        return ns.Access.new(trees and GameWorld.talents(trees) or {})
     end
 
-    it("reads the primary talent tree", function()
+    it("names the talent tree with the most points spent", function()
         assert.are.equal("Holy", ns.Talents.spec(reader(HOLY)))
+        assert.are.equal("Shadow", ns.Talents.spec(reader({ { "Holy", 3 }, { "Shadow", 20 } })))
     end)
 
-    it("falls back to the tree with the most points", function()
-        local trees = { { "Holy", 3 }, { "Shadow", 20 } }
-        assert.are.equal("Shadow", ns.Talents.spec(reader({ primary = 0, trees = trees })))
-    end)
-
-    it("says nothing without points or without the API", function()
-        assert.is_nil(ns.Talents.spec(reader({ primary = 1, trees = { { "Holy", 0 }, { "Shadow", 0 } } })))
+    it("says nothing without points, without a talent config or without the API", function()
+        assert.is_nil(ns.Talents.spec(reader({ { "Holy", 0 }, { "Shadow", 0 } })))
+        local api = GameWorld.talents(HOLY)
+        api.C_SpecializationInfo.GetCombatConfigIDForSpecGroup = function() end
+        assert.is_nil(ns.Talents.spec(ns.Access.new(api)))
         assert.is_nil(ns.Talents.spec(reader(nil)))
     end)
 end)
