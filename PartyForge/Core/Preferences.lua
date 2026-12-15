@@ -161,3 +161,17 @@ function Methods:setWhisperTemplate(kind, text)
     self:changed("whispers")
     return true
 end
+
+-- Puts every setting back to its default; true when the look changed.
+function Methods:restoreDefaults()
+    local lookChanged = self:setLook(Preferences.DEFAULT_LOOK)
+    self:setScale(Preferences.DEFAULT_SCALE)
+    for _, source in ipairs(Preferences.SOURCES) do
+        self:setSource(source, true)
+    end
+    self:setRememberPeers(true)
+    for _, kind in ipairs(ns.WhisperTemplate.KINDS) do
+        self:setWhisperTemplate(kind, "")
+    end
+    return lookChanged
+end

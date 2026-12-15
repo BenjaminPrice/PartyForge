@@ -376,6 +376,49 @@ local TEMPLATE_PARTS = {
     WowStyle1DropdownTemplate = function(_, widget)
         textures(widget, { "Background" })
     end,
+    -- Setting a new value calls OnValueChanged; drag(value) does it as a player's drag, with
+    -- OnInteractEnd when let go.
+    MinimalSliderWithSteppersTemplate = function(_, widget)
+        widget.callbacks = {}
+        widget.InteractionFlags = {
+            IsAnySet = function()
+                return widget.dragging == true
+            end,
+        }
+        function widget.Init(self, value, minValue, maxValue, steps, formatters)
+            self.minValue, self.maxValue, self.steps, self.formatters = minValue, maxValue, steps, formatters
+            self.value = value
+        end
+        function widget.RegisterCallback(self, event, fn, owner)
+            self.callbacks[event] = function(...)
+                fn(owner, ...)
+            end
+        end
+        function widget.SetValue(self, value)
+            if value == self.value then
+                return
+            end
+            self.value = value
+            if self.callbacks.OnValueChanged then
+                self.callbacks.OnValueChanged(value)
+            end
+        end
+        function widget.GetValue(self)
+            return self.value
+        end
+        function widget.label(self)
+            local _, formatter = next(self.formatters)
+            return formatter(self.value)
+        end
+        function widget.drag(self, value)
+            self.dragging = true
+            self:SetValue(value)
+            self.dragging = false
+            if self.callbacks.OnInteractEnd then
+                self.callbacks.OnInteractEnd()
+            end
+        end
+    end,
     PanelTabButtonTemplate = function(_, widget)
         local parts = { "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive" }
         textures(widget, parts)
@@ -488,6 +531,10 @@ function FakeUI.install(globals, plain)
     globals.UIParent = newWidget(ui, "Frame", "UIParent")
     globals.UIParent.width, globals.UIParent.height = 1920, 1080
     globals.UISpecialFrames = {}
+    globals.MinimalSliderWithSteppersMixin = {
+        Label = { Right = 2 },
+        Event = { OnValueChanged = "OnValueChanged", OnInteractEnd = "OnInteractEnd" },
+    }
     globals.ButtonFrameTemplate_HidePortrait = function(frame)
         frame.portraitHidden = true
     end

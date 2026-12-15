@@ -50,7 +50,7 @@ Addons can read the store through `PartyForge.Discovery` (`list(filter)`, `get(k
 - **Whisper** opens the chat box with an editable message; nothing is sent until you press Enter. When a whisper-window addon such as WIM takes the whisper into its own window, the message is put in that window's input box instead. To a group's leader it asks to join, with your level, spec, class and the roles you would fill (for example "Level 57 Holy Priest (Healer)"); the roles are those of your saved listing, or every role your class plays, narrowed to the roles the group needs. **Invite** is offered for players looking for a group. **Ask to join** is offered for OpenGroup groups: it sends the leader your class, level and roles through OpenGroup, so their OpenGroup or PartyForge shows the request, and opens the same whisper; the button then reads Asked. Asking is off while you are in a group, while OpenGroup itself is installed (ask from OpenGroup) and while the OpenGroup network is off. All of these are off for your own listings.
 - **Status line:** each source's state.
 
-Tabs under the window switch between **Browse Groups** (where the window opens) and **Create Listing**, the listing editor; see below. The gear button on the window opens PartyForge's settings. Addons can call `PartyForge.UI.toggle()`, `isShown()`, `openSettings()` and `skin()`.
+Tabs under the window switch between **Browse Groups** (where the window opens), **Create Listing**, the listing editor, and **Settings**; see below. The gear button on the window switches to Settings and back. Addons can call `PartyForge.UI.toggle()`, `isShown()`, `openSettings()` and `skin()`.
 
 ## Your listing
 
@@ -68,12 +68,12 @@ Your OpenGroup listing is withdrawn by itself when it no longer fits: you join a
 
 ## Settings
 
-PartyForge's settings are under Options > AddOns > PartyForge, also opened by the gear button on the window or `/pf settings`. The Options window's Defaults button restores them all except the whisper wording, which has its own Reset.
+PartyForge's settings are on the **Settings** tab of its window, opened by the tab, the gear button or `/pf settings`. Options > AddOns > PartyForge has a button that leads there. Changes are saved straight away; **Restore defaults** puts every setting back.
 
 - **Look:** Automatic (EllesmereUI if it is loaded, otherwise ElvUI, otherwise the game's look), Forever (the game's own look), PartyForge (flat charcoal panels with an ember accent, drawn with the game's fonts and icons), EllesmereUI or ElvUI (listed only while that suite is loaded). EllesmereUI's per-addon skin setting still applies. A new look takes effect after a reload, which PartyForge offers to do. If a look raises an error, PartyForge stops using it for the session and falls back to the game's look.
-- **Window scale** (70–130%) and **Reset** for the window's position and size.
+- **Window scale** (70–130%; applied when you let go of the slider) and **Reset position** for the window's position and size.
 - **Sources:** Group Finder results, the OpenGroup network, group posts in public chat, and groups from other shards (which arrive through the OpenGroup network). Turning one off removes its listings straight away. With the OpenGroup network off, PartyForge sends nothing to anyone, passes nothing on and ignores OpenGroup messages until it is turned back on. A source that is off shows as unavailable in the window's Sources filter.
-- **Whispers:** **Edit…** opens a dialog to reword the two whispers PartyForge writes for you: asking to join a group and inviting a player. `{activity}`, `{leader}`, `{level}`, `{spec}`, `{class}`, `{roles}` and `{me}` insert values (`{leader}` and `{roles}` when asking only); text in `[brackets]` is left out when a value inside it is missing, so `[ ({roles})]` disappears when no roles are known. Each message shows a preview with your own details and has a Reset; Save keeps both, Cancel neither. The default asking message is `Hi! I'd like to join your {activity} group. Level {level} {spec} {class}[ ({roles})].`
+- **Whispers:** reword the two whispers PartyForge writes for you: asking to join a group and inviting a player. `{activity}`, `{leader}`, `{level}`, `{spec}`, `{class}`, `{roles}` and `{me}` insert values (`{leader}` and `{roles}` when asking only); text in `[brackets]` is left out when a value inside it is missing, so `[ ({roles})]` disappears when no roles are known. Each message shows a preview with your own details and has a Reset. The default asking message is `Hi! I'd like to join your {activity} group. Level {level} {spec} {class}[ ({roles})].`
 - **Privacy:** whether to remember OpenGroup users between sessions (on by default; turning it off removes the saved list), and **Forget all** to drop every known user now.
 
 ## Installation

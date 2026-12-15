@@ -46,7 +46,9 @@ end
 local function roleChecks(client)
     local out = {}
     for _, check in ipairs(client.ui.all("UICheckButtonTemplate")) do
-        out[check.role] = check
+        if check.role then
+            out[check.role] = check
+        end
     end
     return out
 end

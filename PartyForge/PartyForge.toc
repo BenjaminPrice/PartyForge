@@ -45,7 +45,7 @@ UI\Skin.lua
 UI\BrowserWindow.lua
 UI\ListingPanel.lua
 UI\OptionsPage.lua
-UI\WhisperDialog.lua
+UI\SettingsPanel.lua
 Core\Boot.lua
 UI\Browser.lua
 Core\PublicApi.lua

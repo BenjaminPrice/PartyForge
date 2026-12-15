@@ -51,7 +51,8 @@ local Window = {
     SECOND_BUTTON_WIDTH = 92,
     BROWSE_TAB = 1,
     LISTING_TAB = 2,
-    TAB_LABELS = { "Browse Groups", "Create Listing" },
+    SETTINGS_TAB = 3,
+    TAB_LABELS = { "Browse Groups", "Create Listing", "Settings" },
     EDIT_LISTING_LABEL = "Edit Listing",
 }
 ns.BrowserWindow = Window
@@ -72,7 +73,8 @@ Methods.__index = Methods
 --   player() -> { name, level, className }; isMe(name); className(classFile) -> string|nil; now()
 --   saved() -> table kept between sessions; skin (Skin); scale() -> window scale
 --   sourceOn(origin) -> whether the player has that source turned on in settings
---   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name); openSettings()
+--   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name)
+--   preferences() -> Preferences|nil; looks(); knownPeerCount(); forgetPeers(); confirm(request); reload()
 --   whisperTemplate(kind) -> the wording for a whisper (WhisperTemplate)
 --   ownListing() -> OwnListing|nil; joinAsks() -> JoinAsks|nil
 function Window.new(deps)
@@ -806,6 +808,7 @@ function Methods:arrange()
     frame.Inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(pad - 4), Window.LIST_BOTTOM - 4)
     self:arrangeTopRow()
     self.listing:arrange(pad, Window.PAGE_TOP, pad + 16, Window.LIST_BOTTOM)
+    self.settings:arrange(pad, Window.PAGE_TOP, pad, Window.LIST_BOTTOM)
     self.scrollBox:ClearAllPoints()
     self.scrollBox:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -Window.LIST_TOP)
     self.scrollBox:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(pad + 16), Window.LIST_BOTTOM)
@@ -843,9 +846,11 @@ function Methods:build()
     self.browsePage = CreateFrame("Frame", nil, frame)
     self.browsePage:SetAllPoints(frame)
     self.listing = ns.ListingPanel.new(self)
+    self.settings = ns.SettingsPanel.new(self)
     self:buildFilters()
     self:buildList()
     self.listing:build()
+    self.settings:build()
     self:buildStatus()
     self:buildTabs()
     self:restorePlacement()
@@ -873,7 +878,7 @@ function Methods:buildSettingsButton()
     gear:SetNormalAtlas(Window.SETTINGS_ICON)
     gear:SetHighlightAtlas(Window.SETTINGS_ICON, "ADD")
     gear:SetScript("OnClick", function()
-        self.deps.openSettings()
+        self:selectTab(self.tab == Window.SETTINGS_TAB and Window.BROWSE_TAB or Window.SETTINGS_TAB)
     end)
     withTooltip(gear, { "PartyForge settings" })
     self.settingsButton = gear
@@ -943,6 +948,7 @@ function Methods:refresh()
     local empty = Model.emptyText(total, #self.rows, sources, deps.peerCount())
     self.browsePage:SetShown(self.tab == Window.BROWSE_TAB)
     self.listing:refresh(self.tab == Window.LISTING_TAB)
+    self.settings:refresh(self.tab == Window.SETTINGS_TAB)
     self:refreshTabs()
     self.emptyText:SetText(empty or "")
     self.emptyText:SetShown(empty ~= nil)
@@ -962,4 +968,12 @@ end
 
 function Methods:isShown()
     return self.frame ~= nil and self.frame:IsShown()
+end
+
+function Methods:showSettings()
+    if not self.frame then
+        self:build()
+    end
+    self.frame:Show()
+    self:selectTab(Window.SETTINGS_TAB)
 end

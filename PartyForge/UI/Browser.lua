@@ -64,7 +64,21 @@ end
 
 local ORIGIN_SOURCES = { native = "native", opengroup = "opengroup", chat = "chat", shard = "relay" }
 
-local options
+local function reload()
+    local reloadUI = reader:lookup("C_UI", "Reload") or reader:lookup(nil, "ReloadUI")
+    if reloadUI then
+        reloadUI()
+    end
+end
+
+local function confirm(request)
+    StaticPopup_ShowCustomGenericConfirmation({
+        text = request.text,
+        acceptText = request.acceptText,
+        cancelText = request.cancelText,
+        callback = request.onAccept,
+    })
+end
 
 local window = ns.BrowserWindow.new({
     store = function()
@@ -101,9 +115,18 @@ local window = ns.BrowserWindow.new({
         local current = preferences()
         return current == nil or current:isOn(ORIGIN_SOURCES[origin])
     end,
-    openSettings = function()
-        options:open()
+    preferences = preferences,
+    looks = function()
+        return skin:availableLooks()
     end,
+    knownPeerCount = function()
+        return ns.Boot.knownPeerCount() or 0
+    end,
+    forgetPeers = function()
+        ns.Boot.forgetPeers()
+    end,
+    confirm = confirm,
+    reload = reload,
     canSearch = canSearch,
     search = function(categoryID)
         reader:call("C_LFGList", "Search", categoryID, 0, 0)
@@ -126,46 +149,25 @@ local window = ns.BrowserWindow.new({
     end,
 })
 
-local function reload()
-    local reloadUI = reader:lookup("C_UI", "Reload") or reader:lookup(nil, "ReloadUI")
-    if reloadUI then
-        reloadUI()
+-- Leaves the game's Options window, which would cover PartyForge's.
+local function closeGameOptions()
+    local panel = _G.SettingsPanel
+    if type(panel) == "table" and panel:IsShown() and type(panel.Close) == "function" then
+        panel:Close(true)
     end
 end
 
-local function confirm(request)
-    StaticPopup_ShowCustomGenericConfirmation({
-        text = request.text,
-        acceptText = request.acceptText,
-        cancelText = request.cancelText,
-        callback = request.onAccept,
-    })
+function Browser.openSettings()
+    if not ns.Boot.discovery() then
+        return
+    end
+    window:showSettings()
 end
 
-local whisperDialog = ns.WhisperDialog.new({
-    preferences = preferences,
-    player = player,
-    skin = skin,
-})
-
-options = ns.OptionsPage.new({
-    preferences = preferences,
-    looks = function()
-        return skin:availableLooks()
-    end,
-    resetWindow = function()
-        window:resetPlacement()
-    end,
-    knownPeerCount = function()
-        return ns.Boot.knownPeerCount() or 0
-    end,
-    forgetPeers = function()
-        ns.Boot.forgetPeers()
-    end,
-    confirm = confirm,
-    reload = reload,
-    editWhispers = function()
-        whisperDialog:open()
+local options = ns.OptionsPage.new({
+    open = function()
+        closeGameOptions()
+        Browser.openSettings()
     end,
 })
 
@@ -174,15 +176,10 @@ ns.Boot.whenStarted(function()
     preferences():subscribe(function(key)
         if key == "scale" then
             window:applyScale()
-        elseif key == "sources" then
-            window:refresh()
         end
+        window:refresh()
     end)
 end)
-
-function Browser.openSettings()
-    options:open()
-end
 
 function Browser.toggle()
     if not ns.Boot.discovery() then
@@ -206,7 +203,7 @@ local function command(input)
         return
     end
     if word == "settings" or word == "options" then
-        options:open()
+        Browser.openSettings()
         return
     end
     Browser.toggle()

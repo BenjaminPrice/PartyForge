@@ -127,7 +127,6 @@ function FakeSettings.install(globals)
         assert(type(click) == "function")
         return { kind = "button", name = name, buttonText = buttonText, click = click, tooltip = tooltip }
     end
-    globals.MinimalSliderWithSteppersMixin = { Label = { Right = 2 } }
     globals.StaticPopup_ShowCustomGenericConfirmation = function(data)
         assert(type(data.text) == "string" and type(data.callback) == "function")
         record.popups[#record.popups + 1] = data
