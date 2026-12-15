@@ -68,6 +68,12 @@ Methods.__index = Methods
 --   sourceOn(origin) -> whether the player has that source turned on in settings
 --   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name); openSettings()
 --   ownListing() -> OwnListing|nil; joinAsks() -> JoinAsks|nil
+-- An activity's menu text: its name and, in grey, its suggested levels.
+function Window.activityText(activity)
+    local levels = Model.levelText(activity)
+    return levels and (activity.name .. "  " .. Window.GREY .. levels .. "|r") or activity.name
+end
+
 function Window.new(deps)
     return setmetatable({ deps = deps, rows = {}, ticks = 0, revision = -1, tab = Window.BROWSE_TAB }, Methods)
 end
@@ -260,7 +266,7 @@ function Methods:buildFilters()
         for _, category in ipairs(Model.activityMenu(self.deps.catalog())) do
             local submenu = root:CreateButton(category.name)
             for _, activity in ipairs(category.activities) do
-                submenu:CreateCheckbox(activity.name, function(id)
+                submenu:CreateCheckbox(Window.activityText(activity), function(id)
                     return Model.hasActivity(state, id)
                 end, function(id)
                     Model.toggleActivity(state, id)

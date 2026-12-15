@@ -429,13 +429,14 @@ function FakeUI.menu(dropdown)
     return root
 end
 
--- Finds a menu entry by its text along a path ("Dungeons", "Blackrock Depths").
+-- Finds a menu entry by its text along a path ("Dungeons", "Blackrock Depths"); an entry's text may
+-- add two spaces and more after it, such as suggested levels.
 function FakeUI.entry(root, ...)
     local current = root
     for _, text in ipairs({ ... }) do
         local found
         for _, entry in ipairs(current.entries) do
-            if entry.text == text then
+            if entry.text == text or entry.text:sub(1, #text + 2) == text .. "  " then
                 found = entry
             end
         end

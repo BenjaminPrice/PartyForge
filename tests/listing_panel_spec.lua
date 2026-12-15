@@ -57,18 +57,7 @@ end
 
 -- A menu entry by path; activities match by name, before their levels.
 local function activityEntry(client, ...)
-    local current = FakeUI.menu(activityDropdown(client))
-    for _, text in ipairs({ ... }) do
-        local found
-        for _, entry in ipairs(current.entries) do
-            if entry.text == text or entry.text:sub(1, #text + 2) == text .. "  " then
-                found = entry
-            end
-        end
-        assert(found, "no menu entry " .. text)
-        current = found
-    end
-    return current
+    return FakeUI.entry(FakeUI.menu(activityDropdown(client)), ...)
 end
 
 local function chooseActivity(client, category, name)
@@ -363,7 +352,7 @@ describe("Listing activities", function()
         assert.are.equal("60", ns.BrowserModel.levelText({ levelMin = 60, levelMax = 60 }))
         assert.are.equal("55+", ns.BrowserModel.levelText({ levelMin = 55 }))
         assert.is_nil(ns.BrowserModel.levelText({}))
-        assert.are.equal("Custom", Panel.activityText({ name = "Custom" }))
+        assert.are.equal("Custom", ns.BrowserWindow.activityText({ name = "Custom" }))
     end)
 
     it("keeps only valid saved drafts", function()

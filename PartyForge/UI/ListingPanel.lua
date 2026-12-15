@@ -205,14 +205,8 @@ local function updateCounter(box)
     box.counter:SetText(string.format("%d/%d", countLetters(box:GetText() or ""), box.letters))
 end
 
--- An activity's menu text: its name and, in grey, its suggested levels.
-function Panel.activityText(activity)
-    local levels = Model.levelText(activity)
-    return levels and (activity.name .. "  " .. ns.BrowserWindow.GREY .. levels .. "|r") or activity.name
-end
-
 function Methods:activityEntry(menu, activity, catalog)
-    local entry = menu:CreateCheckbox(Panel.activityText(activity), function(id)
+    local entry = menu:CreateCheckbox(ns.BrowserWindow.activityText(activity), function(id)
         return indexOf(self.draft.activities, id) ~= nil
     end, function(id)
         Panel.toggleActivity(self.draft, id, catalog)
