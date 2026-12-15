@@ -28,6 +28,10 @@ files["PartyForge/UI/BrowserWindow.lua"] = {
     },
 }
 
+files["PartyForge/UI/WhisperDialog.lua"] = {
+    read_globals = { "UIParent", "UISpecialFrames", "ButtonFrameTemplate_HidePortrait" },
+}
+
 files["PartyForge/UI/OptionsPage.lua"] = {
     read_globals = {
         "Settings",

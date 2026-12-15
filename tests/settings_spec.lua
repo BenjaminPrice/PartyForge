@@ -103,6 +103,8 @@ describe("Options page", function()
             "checkbox:OpenGroup network",
             "checkbox:Group posts in public chat",
             "checkbox:Groups from other shards",
+            "header:Whispers",
+            "button:Whisper messages",
             "header:Privacy",
             "checkbox:Remember OpenGroup users between sessions",
             "button:Known OpenGroup users",
@@ -406,6 +408,7 @@ describe("Options page", function()
             scale = 1,
             sources = { native = true, opengroup = true, chat = true, relay = true },
             rememberPeers = true,
+            whispers = {},
         }, ji.db().settings)
         assert.is_true(ji.api().OpenGroup.status().enabled)
     end)

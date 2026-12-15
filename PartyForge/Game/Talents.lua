@@ -20,9 +20,6 @@ local function activeConfig(reader)
         return nil
     end
     local configID = value(reader, "C_SpecializationInfo", "GetCombatConfigIDForSpecGroup", group)
-    if type(configID) ~= "number" then
-        return nil
-    end
     local info = value(reader, "C_Traits", "GetConfigInfo", configID)
     local treeID = type(info) == "table" and type(info.treeIDs) == "table" and info.treeIDs[1]
     if type(treeID) ~= "number" then

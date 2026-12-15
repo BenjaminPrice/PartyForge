@@ -211,6 +211,7 @@ for _, method in ipairs({
     "StartMoving",
     "StopMovingOrSizing",
     "SetAutoFocus",
+    "SetFrameStrata",
     "SetJustifyH",
     "SetJustifyV",
     "SetWordWrap",

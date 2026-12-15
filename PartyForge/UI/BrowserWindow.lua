@@ -58,6 +58,12 @@ ns.BrowserWindow = Window
 
 local Model = ns.BrowserModel
 
+-- An activity's menu text: its name and, in grey, its suggested levels.
+function Window.activityText(activity)
+    local levels = Model.levelText(activity)
+    return levels and (activity.name .. "  " .. Window.GREY .. levels .. "|r") or activity.name
+end
+
 local Methods = {}
 Methods.__index = Methods
 
@@ -67,13 +73,8 @@ Methods.__index = Methods
 --   saved() -> table kept between sessions; skin (Skin); scale() -> window scale
 --   sourceOn(origin) -> whether the player has that source turned on in settings
 --   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name); openSettings()
+--   whisperTemplate(kind) -> the wording for a whisper (WhisperTemplate)
 --   ownListing() -> OwnListing|nil; joinAsks() -> JoinAsks|nil
--- An activity's menu text: its name and, in grey, its suggested levels.
-function Window.activityText(activity)
-    local levels = Model.levelText(activity)
-    return levels and (activity.name .. "  " .. Window.GREY .. levels .. "|r") or activity.name
-end
-
 function Window.new(deps)
     return setmetatable({ deps = deps, rows = {}, ticks = 0, revision = -1, tab = Window.BROWSE_TAB }, Methods)
 end
@@ -453,6 +454,7 @@ function Methods:context()
         player = self.deps.player(),
         isMe = self.deps.isMe,
         className = self.deps.className,
+        whisperTemplate = self.deps.whisperTemplate,
         canAsk = asks and function()
             return asks:canAsk()
         end,

@@ -9,6 +9,7 @@
 ## OptionalDeps: ElvUI, EllesmereUI
 
 Core\Namespace.lua
+Core\WhisperTemplate.lua
 Core\Preferences.lua
 Game\Access.lua
 Game\Capabilities.lua
@@ -44,6 +45,7 @@ UI\Skin.lua
 UI\BrowserWindow.lua
 UI\ListingPanel.lua
 UI\OptionsPage.lua
+UI\WhisperDialog.lua
 Core\Boot.lua
 UI\Browser.lua
 Core\PublicApi.lua

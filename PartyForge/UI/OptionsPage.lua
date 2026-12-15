@@ -31,7 +31,7 @@ Methods.__index = Methods
 -- deps:
 --   preferences() -> Preferences; looks() -> look ids that can be chosen now
 --   resetWindow(); knownPeerCount() -> number; forgetPeers()
---   confirm({ text, acceptText, cancelText, onAccept }); reload()
+--   confirm({ text, acceptText, cancelText, onAccept }); reload(); editWhispers()
 function OptionsPage.new(deps)
     return setmetatable({ deps = deps }, Methods)
 end
@@ -142,6 +142,13 @@ function Methods:addSources(category, layout)
     end)
 end
 
+function Methods:addWhispers(layout)
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Whispers"))
+    layout:AddInitializer(CreateSettingsButtonInitializer("Whisper messages", "Edit…", function()
+        self.deps.editWhispers()
+    end, "Reword the whispers PartyForge writes for you when you ask to join a group or invite a player.", true))
+end
+
 function Methods:addPrivacy(category, layout)
     local preferences = self.deps.preferences
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Privacy"))
@@ -187,6 +194,7 @@ function Methods:register()
     local category, layout = Settings.RegisterVerticalLayoutCategory(OptionsPage.NAME)
     self:addAppearance(category, layout)
     self:addSources(category, layout)
+    self:addWhispers(layout)
     self:addPrivacy(category, layout)
     Settings.RegisterAddOnCategory(category)
     self.category = category

@@ -589,28 +589,37 @@ function BrowserModel.roleBits(roles)
     return bits
 end
 
--- "Level 57 Holy Priest (Healer)." for the roles the player would fill in this listing.
-local function aboutMe(listing, player)
-    if not (player.level and player.className) then
-        return ""
-    end
-    local what = player.spec and (player.spec .. " " .. player.className) or player.className
-    local offered = ns.JoinAsks.offeredRoles(player.roles or 0, BrowserModel.roleBits(listing.roles))
-    local roles = ns.JoinAsks.rolesText(offered)
-    return string.format(" Level %d %s%s.", player.level, what, roles and (" (" .. roles .. ")") or "")
+-- Which whisper a listing gets: asking to join it, or inviting its player.
+function BrowserModel.whisperKind(listing)
+    return BrowserModel.INVITES_YOU[listing.kind] and "ask" or "invite"
 end
 
-local function whisperText(listing, player)
+-- WhisperTemplate values for whispering this listing's owner.
+function BrowserModel.whisperValues(listing, player)
     local info = listing.activityInfo[1]
-    if BrowserModel.INVITES_YOU[listing.kind] then
-        local about = info and ("your " .. info.name .. " group") or "your group"
-        return string.format("Hi! I'd like to join %s.%s", about, aboutMe(listing, player))
+    local values = {
+        activity = info and info.name,
+        level = player.level,
+        spec = player.spec,
+        class = player.className,
+        me = player.name and ns.Player.short(player.name),
+    }
+    if BrowserModel.whisperKind(listing) == "ask" then
+        values.leader = listing.owner.name and ns.Player.short(listing.owner.name)
+        local offered = ns.JoinAsks.offeredRoles(player.roles or 0, BrowserModel.roleBits(listing.roles))
+        values.roles = ns.JoinAsks.rolesText(offered)
     end
-    return info and string.format("Hi! Would you like to join my group for %s?", info.name)
-        or "Hi! Would you like to join my group?"
+    return values
+end
+
+local function whisperText(listing, ctx)
+    local kind = BrowserModel.whisperKind(listing)
+    local template = ctx.whisperTemplate and ctx.whisperTemplate(kind) or ns.WhisperTemplate.DEFAULTS[kind]
+    return ns.WhisperTemplate.render(template, BrowserModel.whisperValues(listing, ctx.player or {}))
 end
 
 -- ctx: { player = { name, level, className, spec, roles (role bits) }, isMe(name) -> bool,
+-- whisperTemplate(kind) -> the player's wording (WhisperTemplate),
 -- className(classFile) -> string|nil, canAsk() -> ok, reason, askedAt(name) -> time|nil }
 function BrowserModel.details(row, ctx)
     local primary = row.listings[1]
@@ -666,7 +675,7 @@ function BrowserModel.details(row, ctx)
             enabled = reason == nil,
             reason = reason,
             target = name,
-            text = whisperText(primary, ctx.player or {}),
+            text = whisperText(primary, ctx),
         },
         invite = { enabled = inviteReason == nil, reason = inviteReason, target = name },
         ask = BrowserModel.askEntry(row, primary, name, reason, ctx),

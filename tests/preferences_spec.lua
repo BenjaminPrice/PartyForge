@@ -13,6 +13,7 @@ describe("Preferences", function()
             scale = 1,
             sources = { native = true, opengroup = true, chat = true, relay = true },
             rememberPeers = true,
+            whispers = {},
         }, saved)
         assert.are.equal("auto", preferences:sessionLook())
         assert.is_true(preferences:remembersPeers())
@@ -107,5 +108,26 @@ describe("Preferences", function()
 
         assert.is_false(preferences:remembersPeers())
         assert.are.same({ "rememberPeers" }, changes)
+    end)
+
+    it("keeps the player's wording for each whisper, and the default when it matches or is empty", function()
+        local saved = { whispers = { ask = "Hey {leader}!", invite = 5, other = "x" } }
+        local preferences = Preferences.new(saved)
+        local changes = {}
+        preferences:subscribe(function(key)
+            changes[#changes + 1] = key
+        end)
+
+        assert.are.same({ ask = "Hey {leader}!" }, saved.whispers)
+        assert.are.equal("Hey {leader}!", preferences:whisperTemplate("ask"))
+        assert.are.equal(ns.WhisperTemplate.DEFAULTS.invite, preferences:whisperTemplate("invite"))
+
+        assert.is_true(preferences:setWhisperTemplate("invite", "Join {me}?"))
+        assert.is_false(preferences:setWhisperTemplate("invite", "Join {me}?"))
+        assert.is_true(preferences:setWhisperTemplate("ask", ns.WhisperTemplate.DEFAULTS.ask))
+        assert.is_false(preferences:setWhisperTemplate("other", "x"))
+        assert.is_true(preferences:setWhisperTemplate("invite", ""))
+        assert.are.same({}, saved.whispers)
+        assert.are.same({ "whispers", "whispers", "whispers" }, changes)
     end)
 end)

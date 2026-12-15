@@ -68,11 +68,12 @@ Your OpenGroup listing is withdrawn by itself when it no longer fits: you join a
 
 ## Settings
 
-PartyForge's settings are under Options > AddOns > PartyForge, also opened by the gear button on the window or `/pf settings`. The Options window's Defaults button restores them all.
+PartyForge's settings are under Options > AddOns > PartyForge, also opened by the gear button on the window or `/pf settings`. The Options window's Defaults button restores them all except the whisper wording, which has its own Reset.
 
 - **Look:** Automatic (EllesmereUI if it is loaded, otherwise ElvUI, otherwise the game's look), Forever (the game's own look), PartyForge (flat charcoal panels with an ember accent, drawn with the game's fonts and icons), EllesmereUI or ElvUI (listed only while that suite is loaded). EllesmereUI's per-addon skin setting still applies. A new look takes effect after a reload, which PartyForge offers to do. If a look raises an error, PartyForge stops using it for the session and falls back to the game's look.
 - **Window scale** (70–130%) and **Reset** for the window's position and size.
 - **Sources:** Group Finder results, the OpenGroup network, group posts in public chat, and groups from other shards (which arrive through the OpenGroup network). Turning one off removes its listings straight away. With the OpenGroup network off, PartyForge sends nothing to anyone, passes nothing on and ignores OpenGroup messages until it is turned back on. A source that is off shows as unavailable in the window's Sources filter.
+- **Whispers:** **Edit…** opens a dialog to reword the two whispers PartyForge writes for you: asking to join a group and inviting a player. `{activity}`, `{leader}`, `{level}`, `{spec}`, `{class}`, `{roles}` and `{me}` insert values (`{leader}` and `{roles}` when asking only); text in `[brackets]` is left out when a value inside it is missing, so `[ ({roles})]` disappears when no roles are known. Each message shows a preview with your own details and has a Reset; Save keeps both, Cancel neither. The default asking message is `Hi! I'd like to join your {activity} group. Level {level} {spec} {class}[ ({roles})].`
 - **Privacy:** whether to remember OpenGroup users between sessions (on by default; turning it off removes the saved list), and **Forget all** to drop every known user now.
 
 ## Installation

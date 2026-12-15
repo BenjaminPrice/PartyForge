@@ -108,6 +108,10 @@ local window = ns.BrowserWindow.new({
     search = function(categoryID)
         reader:call("C_LFGList", "Search", categoryID, 0, 0)
     end,
+    whisperTemplate = function(kind)
+        local current = preferences()
+        return current and current:whisperTemplate(kind) or ns.WhisperTemplate.DEFAULTS[kind]
+    end,
     whisper = function(name, text)
         ns.Whisper.open(reader, name, text)
     end,
@@ -138,6 +142,12 @@ local function confirm(request)
     })
 end
 
+local whisperDialog = ns.WhisperDialog.new({
+    preferences = preferences,
+    player = player,
+    skin = skin,
+})
+
 options = ns.OptionsPage.new({
     preferences = preferences,
     looks = function()
@@ -154,6 +164,9 @@ options = ns.OptionsPage.new({
     end,
     confirm = confirm,
     reload = reload,
+    editWhispers = function()
+        whisperDialog:open()
+    end,
 })
 
 ns.Boot.whenStarted(function()
