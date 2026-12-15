@@ -576,19 +576,42 @@ local function seenLine(listing)
     return string.format("Reported from %s%s, %s ago", shard, via, age)
 end
 
+local ROLE_BITS = { tank = 1, healer = 2, damage = 4 }
+
+-- Role bits from a listing's roles set.
+function BrowserModel.roleBits(roles)
+    local bits = 0
+    for role, bit in pairs(ROLE_BITS) do
+        if type(roles) == "table" and roles[role] then
+            bits = bits + bit
+        end
+    end
+    return bits
+end
+
+-- "Level 57 Holy Priest (Healer)." for the roles the player would fill in this listing.
+local function aboutMe(listing, player)
+    if not (player.level and player.className) then
+        return ""
+    end
+    local what = player.spec and (player.spec .. " " .. player.className) or player.className
+    local offered = ns.JoinAsks.offeredRoles(player.roles or 0, BrowserModel.roleBits(listing.roles))
+    local roles = ns.JoinAsks.rolesText(offered)
+    return string.format(" Level %d %s%s.", player.level, what, roles and (" (" .. roles .. ")") or "")
+end
+
 local function whisperText(listing, player)
     local info = listing.activityInfo[1]
     if BrowserModel.INVITES_YOU[listing.kind] then
         local about = info and ("your " .. info.name .. " group") or "your group"
-        local who = player.level and player.className and string.format(" Level %d %s.", player.level, player.className)
-            or ""
-        return string.format("Hi! I'd like to join %s.%s", about, who)
+        return string.format("Hi! I'd like to join %s.%s", about, aboutMe(listing, player))
     end
     return info and string.format("Hi! Would you like to join my group for %s?", info.name)
         or "Hi! Would you like to join my group?"
 end
 
--- ctx: { player = { name, level, className }, isMe(name) -> bool, className(classFile) -> string|nil }
+-- ctx: { player = { name, level, className, spec, roles (role bits) }, isMe(name) -> bool,
+-- className(classFile) -> string|nil, canAsk() -> ok, reason, askedAt(name) -> time|nil }
 function BrowserModel.details(row, ctx)
     local primary = row.listings[1]
     local name = primary.owner.name
@@ -646,6 +669,23 @@ function BrowserModel.details(row, ctx)
             text = whisperText(primary, ctx.player or {}),
         },
         invite = { enabled = inviteReason == nil, reason = inviteReason, target = name },
+        ask = BrowserModel.askEntry(row, primary, name, reason, ctx),
+    }
+end
+
+-- Ask to join, for OpenGroup groups only; nil for other listings.
+function BrowserModel.askEntry(row, primary, name, reason, ctx)
+    if row.kind ~= "group" or primary.source ~= ns.OpenGroupSource.SOURCE or not ctx.canAsk then
+        return nil
+    end
+    local ok, blocked = ctx.canAsk()
+    reason = reason or (not ok and blocked) or nil
+    return {
+        enabled = reason == nil,
+        reason = reason,
+        target = name,
+        need = BrowserModel.roleBits(primary.roles),
+        askedAt = name and ctx.askedAt(name) or nil,
     }
 end
 

@@ -51,6 +51,8 @@ local function player()
         name = Player.unitName(reader, "player"),
         level = Player.level(reader),
         className = class.status == ns.Access.AVAILABLE and class.values[1] or nil,
+        spec = ns.Talents.spec(reader),
+        roles = ns.Boot.myRoles(),
     }
 end
 
@@ -114,6 +116,9 @@ local window = ns.BrowserWindow.new({
     end,
     ownListing = function()
         return ns.Boot.ownListing()
+    end,
+    joinAsks = function()
+        return ns.Boot.joinAsks()
     end,
 })
 

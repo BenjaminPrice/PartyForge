@@ -164,6 +164,7 @@ function GameWorld.new()
     -- classRoles ({ tank, healer, damage }: what UnitGetAvailableRoles returns; nothing when absent),
     -- leader (false: another member leads), party ({ { class, level, role } } for party1..),
     -- finder (the game's own listing calls: { refuse = true } makes the game refuse them)
+    -- spec ({ primary = index, trees = { { name, points }, ... } }: C_SpecializationInfo; absent when nil)
     -- Options are read live, so a test can change them after login.
     function world.client(options)
         local client = {
@@ -175,6 +176,7 @@ function GameWorld.new()
             filters = {},
             hidden = {},
             shown = {},
+            printed = {},
         }
         local secrets = options.secrets or {}
         local globals = loader.partyForgeGlobals({
@@ -262,6 +264,29 @@ function GameWorld.new()
             end,
             UnitIsGroupLeader = function()
                 return options.leader ~= false
+            end,
+            C_SpecializationInfo = options.spec and {
+                GetSpecialization = function()
+                    return options.spec.primary or 0
+                end,
+                GetSpecializationInfo = function(index)
+                    local tree = options.spec.trees[index]
+                    if tree then
+                        return index, tree[1], "", 0, nil, 1, tree[2], "", 0, true
+                    end
+                    return 0, nil, nil, nil, nil, nil, 0
+                end,
+            },
+            UnitInParty = function(name)
+                for _, member in ipairs(options.party or {}) do
+                    if member.name == name then
+                        return true
+                    end
+                end
+                return false
+            end,
+            print = function(text)
+                client.printed[#client.printed + 1] = text
             end,
             UnitGetAvailableRoles = function()
                 local roles = options.classRoles

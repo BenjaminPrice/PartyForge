@@ -411,6 +411,8 @@ describe("OpenGroup network readout", function()
                 },
                 finder = { listed = false, result = "refused", ours = false },
             },
+            joinAsks = { waiting = 1, asked = 2 },
+            spec = "Holy",
         }
     end
 
@@ -477,6 +479,7 @@ describe("OpenGroup network readout", function()
                 .. "1 chat, 0 who; 4 nearby waiting",
             "PartyForge Diagnostics:   own listing: player, seq 7, 1 activities, sent to 3 users; "
                 .. "Group Finder not listed (refused)",
+            "PartyForge Diagnostics:   asking to join: 1 waiting for you, 2 groups asked; your spec reads as Holy",
             "PartyForge Diagnostics:   listings: 4 kept, 1 stale, 3 relayed, 1 delisted, 0 expired, "
                 .. "1 unconfirmed dropped",
             "PartyForge Diagnostics:   Og User: shard 12, level 58, 0.6.3-beta",

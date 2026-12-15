@@ -1,11 +1,15 @@
 local _, ns = ...
 
 -- The browser's listing tab: the listing editor, with what is listed and where shown above it while
--- the player is listed. Edits are kept while switching tabs; Cancel drops them. Posting and
--- delisting go through OwnListing.
+-- the player is listed, and below that the players asking to join a listed group. Edits are kept
+-- while switching tabs; Cancel drops them. Posting and delisting go through OwnListing; requests
+-- to join through JoinAsks.
 local Panel = {
     STRIP_HEIGHT = 60,
     STRIP_GAP = 6,
+    ASK_HEADER = 22,
+    ASK_ROW = 26,
+    MAX_ASK_ROWS = 5,
     LABEL_X = 16,
     CONTROL_X = 136,
     HEADING_Y = -14,
@@ -48,7 +52,7 @@ local Methods = {}
 Methods.__index = Methods
 
 -- window: the BrowserWindow it belongs to. deps (the window's): ownListing() -> OwnListing|nil,
--- catalog(), now(), saved(), skin
+-- joinAsks() -> JoinAsks|nil, catalog(), now(), saved(), skin, className(classFile)
 function Panel.new(window)
     return setmetatable({ window = window, deps = window.deps, shown = false, draft = Panel.emptyDraft() }, Methods)
 end
@@ -368,9 +372,103 @@ function Methods:buildStrip()
     self.stripText = text
 end
 
+function Methods:askRow(parent, index)
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetHeight(Panel.ASK_ROW)
+    row:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(Panel.ASK_HEADER + (index - 1) * Panel.ASK_ROW))
+    row:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
+    row.dismiss = self.window:button(row, "Dismiss", 76, function()
+        self:answer(row, "dismiss")
+    end)
+    row.dismiss:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    row.invite = self.window:button(row, "Invite", 70, function()
+        self:answer(row, "invite")
+    end)
+    row.invite:SetPoint("RIGHT", row.dismiss, "LEFT", -4, 0)
+    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.text:SetPoint("LEFT", row, "LEFT", 10, 0)
+    row.text:SetPoint("RIGHT", row.invite, "LEFT", -8, 0)
+    row.text:SetJustifyH("LEFT")
+    row.text:SetWordWrap(false)
+    return row
+end
+
+function Methods:buildAsks()
+    local asks = CreateFrame("Frame", nil, self.window.frame)
+    asks:Hide()
+    self.asks = asks
+    local heading = asks:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    heading:SetPoint("TOPLEFT", asks, "TOPLEFT", 10, -4)
+    self.askHeading = heading
+    self.askRows = {}
+    for index = 1, Panel.MAX_ASK_ROWS do
+        self.askRows[index] = self:askRow(asks, index)
+    end
+end
+
 function Methods:build()
     self:buildStrip()
+    self:buildAsks()
     self:buildEditor()
+end
+
+function Methods:waitingAsks()
+    local asks = self.deps.joinAsks()
+    return asks and asks:list() or {}
+end
+
+function Methods:askCount()
+    return #self:waitingAsks()
+end
+
+function Methods:answer(row, action)
+    local asks = self.deps.joinAsks()
+    if asks and row.ask then
+        asks[action](asks, row.ask.name)
+    end
+    self.window:refresh()
+end
+
+-- One line per request: name in class colour, level, class, roles, how long ago.
+function Panel.askText(ask, className, now)
+    local name = ns.BrowserWindow.classColored(ask.class, ns.Player.short(ask.name))
+    local parts = { name, ns.BrowserWindow.GREY .. tostring(ask.level) .. "|r" }
+    local class = ask.class and className(ask.class)
+    if class then
+        parts[#parts + 1] = class
+    end
+    parts[#parts + 1] = roleIcons(ask.need)
+    parts[#parts + 1] = ns.BrowserWindow.GREY .. Model.ageText(now - ask.at) .. " ago|r"
+    if ask.invitedAt then
+        parts[#parts + 1] = Panel.GREEN .. "invited|r"
+    end
+    return table.concat(parts, "  ")
+end
+
+-- Shows the waiting requests; returns the height they take.
+function Methods:refreshAsks(shown)
+    local waiting = shown and self:waitingAsks() or {}
+    self.asks:SetShown(#waiting > 0)
+    if #waiting == 0 then
+        for _, row in ipairs(self.askRows) do
+            row.ask = nil
+        end
+        return 0
+    end
+    local extra = #waiting - Panel.MAX_ASK_ROWS
+    self.askHeading:SetText(
+        "Asking to join" .. (extra > 0 and (ns.BrowserWindow.GREY .. string.format("  (%d more)|r", extra)) or "")
+    )
+    local now = self.deps.now()
+    for index, row in ipairs(self.askRows) do
+        local ask = waiting[index]
+        row.ask = ask
+        row:SetShown(ask ~= nil)
+        if ask then
+            row.text:SetText(Panel.askText(ask, self.deps.className, now))
+        end
+    end
+    return Panel.ASK_HEADER + math.min(#waiting, Panel.MAX_ASK_ROWS) * Panel.ASK_ROW + Panel.STRIP_GAP
 end
 
 function Methods:isListed()
@@ -483,13 +581,15 @@ function Methods:refresh(shown)
     local listed = shown and self:isListed()
     self.editor:SetShown(shown)
     self.strip:SetShown(listed)
+    local asksHeight = self:refreshAsks(shown)
     if not shown then
         self.titleBox:ClearFocus()
         self.noteBox:ClearFocus()
         return
     end
-    if listed ~= self.editorBelowStrip then
-        self:placeEditor(listed)
+    local offset = (listed and (Panel.STRIP_HEIGHT + Panel.STRIP_GAP) or 0) + asksHeight
+    if offset ~= self.editorOffset then
+        self:placeEditor(offset)
     end
     if listed then
         self.stripText:SetText(Panel.stripText(self:own():status(), self.deps.catalog(), self.deps.now()))
@@ -497,11 +597,14 @@ function Methods:refresh(shown)
     self:refreshEditor()
 end
 
--- The editor fills the tab, below the strip while the player is listed.
-function Methods:placeEditor(belowStrip)
+-- The editor fills the tab below the strip and the requests to join, offset from the top.
+function Methods:placeEditor(offset)
     local frame, area = self.window.frame, self.area
-    local top = area.top + (belowStrip and (Panel.STRIP_HEIGHT + Panel.STRIP_GAP) or 0)
-    self.editorBelowStrip = belowStrip
+    local top = area.top + offset
+    self.editorOffset = offset
+    self.asks:ClearAllPoints()
+    self.asks:SetPoint("TOPLEFT", frame, "TOPLEFT", area.left, -(area.top + Panel.STRIP_HEIGHT + Panel.STRIP_GAP))
+    self.asks:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -area.right, -(top - Panel.STRIP_GAP))
     self.editor:ClearAllPoints()
     self.editor:SetPoint("TOPLEFT", frame, "TOPLEFT", area.left, -top)
     self.editor:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -area.right, area.bottom)
@@ -514,5 +617,5 @@ function Methods:arrange(left, top, right, bottom)
     self.strip:ClearAllPoints()
     self.strip:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
     self.strip:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -right, -top)
-    self:placeEditor(self.editorBelowStrip == true)
+    self:placeEditor(self.editorOffset or 0)
 end

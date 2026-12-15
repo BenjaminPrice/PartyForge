@@ -36,6 +36,7 @@ Methods.__index = Methods
 --   inCombat(); newToken(); random(n) -> 1..n; passive (true when OpenGroup itself is loaded: listen only)
 --   digests (optional): onFinderDigest(reporter, data), onChatDigest(reporter, data)
 --   own (optional): message() -> the player's own listing to send, or nil
+--   asks (optional): onAsk(sender, data) for join requests
 function Node.new(deps)
     return setmetatable({
         deps = deps,
@@ -274,6 +275,12 @@ end
 function handlers:C1(data, sender)
     if fromOtherShard(self, data, sender) then
         self.deps.digests:onChatDigest(sender, data)
+    end
+end
+
+function handlers:J1(data, sender)
+    if self.deps.asks then
+        self.deps.asks:onAsk(sender, data)
     end
 end
 
