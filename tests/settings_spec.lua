@@ -7,6 +7,7 @@ local FakeUI = require("support.fake_ui")
 local function player(first, surname, options)
     options = options or {}
     options.first, options.surname = first, surname
+    options.ui = true
     options.lfgList = options.lfgList or FakeCatalog.lfgList()
     return options
 end
@@ -15,30 +16,96 @@ local function page(client)
     return FakeSettings.page(client.settings, "PartyForge")
 end
 
-local function control(client, name)
-    return FakeSettings.control(page(client), name)
+local function window(client)
+    return client.ui.named("PartyForgeBrowserFrame")
 end
 
-local function set(client, name, value)
-    control(client, name).setting:SetValue(value)
+-- Opens PartyForge's window on its Settings tab.
+local function openSettings(client)
+    client.globals.SlashCmdList.PARTYFORGE("settings")
 end
 
-local function value(client, name)
-    return control(client, name).setting:GetValue()
+local function check(client, label)
+    openSettings(client)
+    for _, widget in ipairs(client.ui.all("UICheckButtonTemplate")) do
+        if widget.label and widget.label.text == label then
+            return widget
+        end
+    end
+    error("no checkbox " .. label)
+end
+
+local function set(client, label, on)
+    local box = check(client, label)
+    if box:GetChecked() ~= on then
+        box:Click()
+    end
+end
+
+local function button(client, text)
+    openSettings(client)
+    return client.ui.find("UIPanelButtonTemplate", text)
+end
+
+local function slider(client)
+    openSettings(client)
+    return client.ui.all("MinimalSliderWithSteppersTemplate")[1]
+end
+
+local function lookMenu(client)
+    openSettings(client)
+    for _, dropdown in ipairs(client.ui.all("WowStyle1DropdownTemplate")) do
+        local menu = FakeUI.menu(dropdown)
+        if menu.entries[1] and menu.entries[1].text == "Automatic" then
+            return menu, dropdown
+        end
+    end
+    error("no look menu")
+end
+
+local function lookNames(client)
+    local names = {}
+    for index, entry in ipairs((lookMenu(client)).entries) do
+        names[index] = entry.data .. "=" .. entry.text .. (FakeUI.selected(entry) and "*" or "")
+    end
+    return names
+end
+
+local function chooseLook(client, name)
+    FakeUI.choose(FakeUI.entry(lookMenu(client), name))
+end
+
+local function fontText(client, pattern)
+    for _, widget in ipairs(client.ui.created) do
+        if widget.kind == "FontString" and (widget.text or ""):find(pattern) then
+            return widget.text
+        end
+    end
+end
+
+local function whisperBoxes(client)
+    openSettings(client)
+    local boxes = {}
+    for _, box in ipairs(client.ui.all("InputBoxTemplate")) do
+        if box.letters == nil and box.maxLetters == client.ns.WhisperTemplate.MAX_LETTERS then
+            boxes[#boxes + 1] = box
+        end
+    end
+    return boxes
+end
+
+local function previews(client)
+    local found = {}
+    for _, widget in ipairs(client.ui.created) do
+        if widget.kind == "FontString" and (widget.text or ""):find("^Preview: ") then
+            found[#found + 1] = widget.text
+        end
+    end
+    return found
 end
 
 local function say(client, text, author)
     client.fire("CHAT_MSG_CHANNEL", text, author, "", "2. LookingForGroup 47", "", "", 0, 2, "LookingForGroup 47")
-end
-
-local function statusText(client)
-    local found
-    for _, widget in ipairs(client.ui.created) do
-        if widget.kind == "FontString" and (widget.text or ""):find("^Group Finder") then
-            found = widget.text
-        end
-    end
-    return found
 end
 
 local function ogListing(client, leader)
@@ -84,63 +151,83 @@ local function relayed(client)
     end
 end
 
-describe("Options page", function()
-    it("appears under AddOns after login with every setting in its section", function()
+describe("Settings tab", function()
+    it("leaves a page under AddOns that opens the Settings tab", function()
         local world = GameWorld.new()
         local ji = world.client(player("Ji", "Unit"))
         assert.is_nil(page(ji))
-
         world.loginAll()
+        local closed = 0
+        ji.globals.SettingsPanel = {
+            IsShown = function()
+                return true
+            end,
+            Close = function(_, skipTransition)
+                assert.is_true(skipTransition)
+                closed = closed + 1
+            end,
+        }
 
         assert.is_true(page(ji).registered)
-        assert.are.same({
-            "header:Appearance",
-            "dropdown:Look",
-            "slider:Window scale",
-            "button:Window position and size",
-            "header:Sources",
-            "checkbox:Group Finder results",
-            "checkbox:OpenGroup network",
-            "checkbox:Group posts in public chat",
-            "checkbox:Groups from other shards",
-            "header:Privacy",
-            "checkbox:Remember OpenGroup users between sessions",
-            "button:Known OpenGroup users",
-        }, FakeSettings.rows(page(ji)))
-        assert.are.equal(1, #ji.settings.categories)
+        assert.are.same({ "button:PartyForge settings" }, FakeSettings.rows(page(ji)))
+        FakeSettings.control(page(ji), "PartyForge settings").click()
+
+        assert.are.equal(1, closed)
+        assert.is_true(window(ji):IsShown())
+        assert.are.equal(3, window(ji).selectedTab)
         assert.are.equal(0, ji.api().OpenGroup.status().failures.count)
     end)
 
-    it("opens from /pf settings, /pf options and the public API", function()
+    it("opens from /pf settings, /pf options, the public API and the window's gear", function()
         local world = GameWorld.new()
         local ji = world.client(player("Ji", "Unit"))
         world.loginAll()
 
-        ji.globals.SlashCmdList.PARTYFORGE("settings")
-        ji.globals.SlashCmdList.PARTYFORGE(" OPTIONS ")
-        ji.api().UI.openSettings()
+        for _, open in ipairs({
+            function()
+                ji.globals.SlashCmdList.PARTYFORGE("settings")
+            end,
+            function()
+                ji.globals.SlashCmdList.PARTYFORGE(" OPTIONS ")
+            end,
+            ji.api().UI.openSettings,
+        }) do
+            open()
+            assert.is_true(window(ji):IsShown())
+            assert.are.equal(3, window(ji).selectedTab)
+            window(ji):Hide()
+        end
+        openSettings(ji)
+        assert.are.equal("Settings", ji.globals.PartyForgeBrowserFrameTab3:GetText())
 
-        local id = page(ji).id
-        assert.are.same({ id, id, id }, ji.settings.opened)
+        local gear
+        for _, widget in ipairs(ji.ui.created) do
+            if widget.normalAtlas == "GM-icon-settings" then
+                gear = widget
+            end
+        end
+        gear:Click()
+        assert.are.equal(1, window(ji).selectedTab)
+        gear:Click()
+        assert.are.equal(3, window(ji).selectedTab)
+        gear:fire("OnEnter")
+        assert.are.equal(window(ji), gear.parent)
+        assert.are.equal(510, gear:GetFrameLevel())
+        assert.is_true(gear:GetFrameLevel() > window(ji).NineSlice:GetFrameLevel())
+        assert.are.equal("PartyForge settings", ji.ui.tooltip[1])
     end)
 
     it("lists the looks that can be used now and asks to reload for a new one", function()
         local world = GameWorld.new()
         local ji = world.client(player("Ji", "Unit", { globals = { ElvUI = { {} } } }))
         world.loginAll()
-        local look = control(ji, "Look")
 
-        local labels = {}
-        for index, option in ipairs(look.options()) do
-            labels[index] = option.value .. "=" .. option.label
-        end
-        assert.are.same({ "auto=Automatic", "forever=Forever", "partyforge=PartyForge", "elvui=ElvUI" }, labels)
-        assert.are.equal("auto", value(ji, "Look"))
-
-        set(ji, "Look", "partyforge")
+        assert.are.same({ "auto=Automatic*", "forever=Forever", "partyforge=PartyForge", "elvui=ElvUI" }, lookNames(ji))
+        chooseLook(ji, "PartyForge")
 
         assert.are.equal("partyforge", ji.db().settings.look)
         assert.are.equal("auto", ji.api().UI.skin().look)
+        assert.are.equal("PartyForge", select(2, lookMenu(ji)).text)
         local popup = ji.settings.popups[1]
         assert.are.same(
             { "Reload the interface to use the new PartyForge look?", "Reload now", "Later" },
@@ -150,7 +237,7 @@ describe("Options page", function()
         popup.callback()
         assert.are.equal(1, ji.settings.reloads)
 
-        set(ji, "Look", "auto")
+        chooseLook(ji, "Automatic")
         assert.are.equal(1, #ji.settings.popups)
     end)
 
@@ -160,35 +247,33 @@ describe("Options page", function()
             world.client(player("Ji", "Unit", { savedVariables = { schema = 1, settings = { look = "elvui" } } }))
         world.loginAll()
 
-        local options = control(ji, "Look").options()
-
-        assert.are.same({ value = "elvui", label = "ElvUI" }, options[#options])
+        local names = lookNames(ji)
+        assert.are.equal("elvui=ElvUI*", names[#names])
         assert.are.equal("Forever", ji.api().UI.skin().suite)
     end)
 
-    it("scales the window and resets its placement", function()
+    it("scales the window once the slider is let go, steps at once, and resets its placement", function()
         local world = GameWorld.new()
         local ji = world.client(player("Ji", "Unit", {
-            ui = true,
             savedVariables = { schema = 1, browser = { placement = { x = 100, y = 50, width = 900, height = 650 } } },
         }))
         world.loginAll()
-        ji.globals.SlashCmdList.PARTYFORGE("")
-        local frame = ji.ui.named("PartyForgeBrowserFrame")
+        local scale = slider(ji)
+        local frame = window(ji)
         assert.are.equal(1, frame.scale)
-        assert.are.equal(100, value(ji, "Window scale"))
+        assert.are.same({ 100, 70, 130, 12 }, { scale:GetValue(), scale.minValue, scale.maxValue, scale.steps })
 
-        set(ji, "Window scale", 85)
-        control(ji, "Window position and size").click()
-
+        scale.dragging = true
+        scale:SetValue(90)
+        assert.are.equal(1, frame.scale)
+        scale:drag(85)
         assert.are.equal(0.85, frame.scale)
         assert.are.equal(0.85, ji.db().settings.scale)
-        assert.are.equal("85%", control(ji, "Window scale").options.formatter(85))
-        assert.are.same({ 70, 130, 5 }, {
-            control(ji, "Window scale").options.minValue,
-            control(ji, "Window scale").options.maxValue,
-            control(ji, "Window scale").options.step,
-        })
+        assert.are.equal("85%", scale:label())
+        scale:SetValue(95)
+        assert.are.equal(0.95, ji.db().settings.scale)
+
+        button(ji, "Reset position"):Click()
         assert.is_nil(ji.db().browser.placement)
         assert.are.equal(860, frame.width)
     end)
@@ -254,8 +339,8 @@ describe("Options page", function()
         ogListing(ji, "Og Lead")
         relayed(ji)
         assert.is_not_nil(ji.api().Discovery.get("opengroup:Og Lead"))
-        local relayControl = control(ji, "Groups from other shards")
-        assert.is_true(FakeSettings.isEnabled(relayControl))
+        local relayCheck = check(ji, "Groups from other shards")
+        assert.is_true(relayCheck:IsEnabled())
 
         set(ji, "OpenGroup network", false)
         world.advance(60)
@@ -275,7 +360,7 @@ describe("Options page", function()
         assert.is_false(ji.api().OpenGroup.status().enabled)
         assert.are.equal(0, ji.api().OpenGroup.status().listingCount)
         assert.are.same({}, ji.api().OpenGroup.listings())
-        assert.is_false(FakeSettings.isEnabled(relayControl))
+        assert.is_false(relayCheck:IsEnabled())
         assert.is_true(ji.api().Discovery.sources().relay.off)
 
         set(ji, "OpenGroup network", true)
@@ -317,7 +402,7 @@ describe("Options page", function()
 
         assert.are.same({}, world.sentBy("Ji Unit"))
         assert.is_nil(ji.api().Discovery.get("chat:Lead Er"))
-        assert.is_false(value(ji, "OpenGroup network"))
+        assert.is_false(check(ji, "OpenGroup network"):GetChecked())
     end)
 
     it("keeps known users only while asked to, and forgets them on request", function()
@@ -350,7 +435,8 @@ describe("Options page", function()
             end)()
         )
 
-        control(ji, "Known OpenGroup users").click()
+        assert.is_truthy(fontText(ji, "^Known OpenGroup users: 1$"))
+        button(ji, "Forget all"):Click()
         local popup = ji.settings.popups[1]
         assert.are.same(
             { "Forget all 1 known OpenGroup users?", "Forget", "Cancel" },
@@ -360,6 +446,7 @@ describe("Options page", function()
         popup.callback()
         assert.are.equal(0, ji.api().OpenGroup.status().peerCount)
         assert.are.same({}, ji.db().peers.Horde)
+        assert.is_truthy(fontText(ji, "^Known OpenGroup users: 0$"))
     end)
 
     it("does not save known users at all when remembering was off", function()
@@ -380,7 +467,7 @@ describe("Options page", function()
         assert.is_true(ji.api().OpenGroup.status().peerCount >= 1)
     end)
 
-    it("puts every setting back with the Options window's Defaults", function()
+    it("puts every setting back with Restore defaults, offering a reload for the look", function()
         local world = GameWorld.new()
         local ji = world.client(player("Ji", "Unit", {
             savedVariables = {
@@ -390,57 +477,114 @@ describe("Options page", function()
                     scale = 1.2,
                     sources = { native = false, opengroup = false, chat = false, relay = false },
                     rememberPeers = false,
+                    whispers = { ask = "Hey {leader}" },
                 },
             },
         }))
         world.loginAll()
+        assert.are.equal("Hey {leader}", whisperBoxes(ji)[1]:GetText())
 
-        for _, category in ipairs(ji.settings.categories) do
-            for _, setting in pairs(category.settings) do
-                setting:SetValue(setting.default)
-            end
-        end
+        button(ji, "Restore defaults"):Click()
+        local popup = ji.settings.popups[1]
+        assert.are.same(
+            { "Restore all PartyForge settings to their defaults?", "Restore", "Cancel" },
+            { popup.text, popup.acceptText, popup.cancelText }
+        )
+        popup.callback()
 
         assert.are.same({
             look = "auto",
             scale = 1,
             sources = { native = true, opengroup = true, chat = true, relay = true },
             rememberPeers = true,
+            whispers = {},
         }, ji.db().settings)
         assert.is_true(ji.api().OpenGroup.status().enabled)
+        assert.are.equal("Reload the interface to use the new PartyForge look?", ji.settings.popups[2].text)
+        assert.are.equal(ji.ns.WhisperTemplate.DEFAULTS.ask, whisperBoxes(ji)[1]:GetText())
+        assert.is_true(check(ji, "OpenGroup network"):GetChecked())
+        assert.are.equal(100, slider(ji):GetValue())
+    end)
+end)
+
+describe("Whisper messages in settings", function()
+    local function login()
+        local world = GameWorld.new()
+        local ji = world.client(player("Ji", "Unit", {
+            level = 57,
+            classRoles = { tank = false, healer = true, damage = false },
+            spec = { { "Discipline", 5 }, { "Holy", 31 } },
+        }))
+        world.loginAll()
+        return world, ji
+    end
+
+    local function whisperCard(client, leader)
+        client.globals.SlashCmdList.PARTYFORGE("settings")
+        client.globals.PartyForgeBrowserFrameTab1:Click()
+        for _, frame in ipairs(client.ui.all("WowScrollBoxList")[1].rowFrames or {}) do
+            if frame.row and frame.row.listings[1].owner.name == leader then
+                frame.whisper:Click()
+                return client.ui.whispers[#client.ui.whispers].text
+            end
+        end
+    end
+
+    it("shows each message with a preview in the player's details, saving as the player types", function()
+        local world, ji = login()
+        ogListing(ji, "Og Lead")
+        world.advance(1)
+        local boxes = whisperBoxes(ji)
+
+        assert.are.equal(ji.ns.WhisperTemplate.DEFAULTS.ask, boxes[1]:GetText())
+        assert.are.equal(ji.ns.WhisperTemplate.DEFAULTS.invite, boxes[2]:GetText())
+        assert.are.same({
+            "Preview: Hi! I'd like to join your Blackrock Depths group. Level 57 Holy Priest (Healer).",
+            "Preview: Hi! Would you like to join my group for Blackrock Depths?",
+        }, previews(ji))
+        assert.is_truthy(fontText(ji, "{leader} the group's leader %(asking only%)"))
+
+        boxes[1]:SetText("{leader}, room for a {spec} {class}[ ({roles})]? {activity} {me}")
+        assert.are.equal("Preview: Bo, room for a Holy Priest (Healer)? Blackrock Depths Ji Unit", previews(ji)[1])
+        assert.are.equal(
+            "{leader}, room for a {spec} {class}[ ({roles})]? {activity} {me}",
+            ji.db().settings.whispers.ask
+        )
+        assert.are.equal(
+            "Og Lead, room for a Holy Priest (Healer)? Blackrock Depths Ji Unit",
+            whisperCard(ji, "Og Lead")
+        )
+
+        whisperBoxes(ji)[1]:SetText("")
+        world.advance(10)
+        assert.are.equal("", whisperBoxes(ji)[1]:GetText())
+        assert.is_nil(ji.db().settings.whispers.ask)
+
+        boxes[1]:SetText("changed")
+        local resets = {}
+        for _, widget in ipairs(ji.ui.all("UIPanelButtonTemplate")) do
+            if widget.text == "Reset" then
+                resets[#resets + 1] = widget
+            end
+        end
+        assert.are.equal(3, #resets)
+        resets[2]:Click()
+        assert.are.equal(ji.ns.WhisperTemplate.DEFAULTS.ask, boxes[1]:GetText())
+        assert.is_nil(ji.db().settings.whispers.ask)
     end)
 end)
 
 describe("Browser window with settings", function()
-    it("opens the Options page from its gear button", function()
-        local world = GameWorld.new()
-        local ji = world.client(player("Ji", "Unit", { ui = true }))
-        world.loginAll()
-        ji.globals.SlashCmdList.PARTYFORGE("")
-        local frame = ji.ui.named("PartyForgeBrowserFrame")
-        local gear
-        for _, widget in ipairs(ji.ui.created) do
-            if widget.normalAtlas == "GM-icon-settings" then
-                gear = widget
-            end
-        end
-
-        gear:Click()
-        gear:fire("OnEnter")
-
-        assert.are.equal(frame, gear.parent)
-        assert.are.equal(510, gear:GetFrameLevel())
-        assert.is_true(gear:GetFrameLevel() > frame.NineSlice:GetFrameLevel())
-        assert.are.same({ page(ji).id }, ji.settings.opened)
-        assert.are.equal("PartyForge settings", ji.ui.tooltip[1])
-    end)
-
     it("shows sources turned off in settings as unavailable in its filter", function()
         local world = GameWorld.new()
         local ji = world.client(player("Ji", "Unit", { ui = true }))
         world.loginAll()
         ji.globals.SlashCmdList.PARTYFORGE("")
         local sources = ji.ui.all("WowStyle1DropdownTemplate")[3]
+        local function statusText(client)
+            client.globals.SlashCmdList.PARTYFORGE("settings")
+            return fontText(client, "^Group Finder.* · ")
+        end
         for _, name in ipairs({ "Group Finder", "OpenGroup", "Chat", "Other shards" }) do
             assert.is_nil(FakeUI.entry(FakeUI.menu(sources), name).enabled)
         end

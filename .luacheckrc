@@ -28,12 +28,14 @@ files["PartyForge/UI/BrowserWindow.lua"] = {
     },
 }
 
+files["PartyForge/UI/SettingsPanel.lua"] = {
+    read_globals = { "MinimalSliderWithSteppersMixin" },
+}
+
 files["PartyForge/UI/OptionsPage.lua"] = {
     read_globals = {
         "Settings",
-        "CreateSettingsListSectionHeaderInitializer",
         "CreateSettingsButtonInitializer",
-        "MinimalSliderWithSteppersMixin",
     },
 }
 

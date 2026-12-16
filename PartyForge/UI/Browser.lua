@@ -51,6 +51,8 @@ local function player()
         name = Player.unitName(reader, "player"),
         level = Player.level(reader),
         className = class.status == ns.Access.AVAILABLE and class.values[1] or nil,
+        spec = ns.Talents.spec(reader),
+        roles = ns.Boot.myRoles(),
     }
 end
 
@@ -62,7 +64,21 @@ end
 
 local ORIGIN_SOURCES = { native = "native", opengroup = "opengroup", chat = "chat", shard = "relay" }
 
-local options
+local function reload()
+    local reloadUI = reader:lookup("C_UI", "Reload") or reader:lookup(nil, "ReloadUI")
+    if reloadUI then
+        reloadUI()
+    end
+end
+
+local function confirm(request)
+    StaticPopup_ShowCustomGenericConfirmation({
+        text = request.text,
+        acceptText = request.acceptText,
+        cancelText = request.cancelText,
+        callback = request.onAccept,
+    })
+end
 
 local window = ns.BrowserWindow.new({
     store = function()
@@ -99,47 +115,9 @@ local window = ns.BrowserWindow.new({
         local current = preferences()
         return current == nil or current:isOn(ORIGIN_SOURCES[origin])
     end,
-    openSettings = function()
-        options:open()
-    end,
-    canSearch = canSearch,
-    search = function(categoryID)
-        reader:call("C_LFGList", "Search", categoryID, 0, 0)
-    end,
-    whisper = function(name, text)
-        reader:call("ChatFrameUtil", "SendTellWithMessage", name, text)
-    end,
-    invite = function(name)
-        reader:call("C_PartyInfo", "InviteUnit", name)
-    end,
-    ownListing = function()
-        return ns.Boot.ownListing()
-    end,
-})
-
-local function reload()
-    local reloadUI = reader:lookup("C_UI", "Reload") or reader:lookup(nil, "ReloadUI")
-    if reloadUI then
-        reloadUI()
-    end
-end
-
-local function confirm(request)
-    StaticPopup_ShowCustomGenericConfirmation({
-        text = request.text,
-        acceptText = request.acceptText,
-        cancelText = request.cancelText,
-        callback = request.onAccept,
-    })
-end
-
-options = ns.OptionsPage.new({
     preferences = preferences,
     looks = function()
         return skin:availableLooks()
-    end,
-    resetWindow = function()
-        window:resetPlacement()
     end,
     knownPeerCount = function()
         return ns.Boot.knownPeerCount() or 0
@@ -149,6 +127,48 @@ options = ns.OptionsPage.new({
     end,
     confirm = confirm,
     reload = reload,
+    canSearch = canSearch,
+    search = function(categoryID)
+        reader:call("C_LFGList", "Search", categoryID, 0, 0)
+    end,
+    whisperTemplate = function(kind)
+        local current = preferences()
+        return current and current:whisperTemplate(kind) or ns.WhisperTemplate.DEFAULTS[kind]
+    end,
+    whisper = function(name, text)
+        ns.Whisper.open(reader, name, text)
+    end,
+    invite = function(name)
+        reader:call("C_PartyInfo", "InviteUnit", name)
+    end,
+    ownListing = function()
+        return ns.Boot.ownListing()
+    end,
+    joinAsks = function()
+        return ns.Boot.joinAsks()
+    end,
+})
+
+-- Leaves the game's Options window, which would cover PartyForge's.
+local function closeGameOptions()
+    local panel = _G.SettingsPanel
+    if type(panel) == "table" and panel:IsShown() and type(panel.Close) == "function" then
+        panel:Close(true)
+    end
+end
+
+function Browser.openSettings()
+    if not ns.Boot.discovery() then
+        return
+    end
+    window:showSettings()
+end
+
+local options = ns.OptionsPage.new({
+    open = function()
+        closeGameOptions()
+        Browser.openSettings()
+    end,
 })
 
 ns.Boot.whenStarted(function()
@@ -156,15 +176,10 @@ ns.Boot.whenStarted(function()
     preferences():subscribe(function(key)
         if key == "scale" then
             window:applyScale()
-        elseif key == "sources" then
-            window:refresh()
         end
+        window:refresh()
     end)
 end)
-
-function Browser.openSettings()
-    options:open()
-end
 
 function Browser.toggle()
     if not ns.Boot.discovery() then
@@ -188,7 +203,7 @@ local function command(input)
         return
     end
     if word == "settings" or word == "options" then
-        options:open()
+        Browser.openSettings()
         return
     end
     Browser.toggle()

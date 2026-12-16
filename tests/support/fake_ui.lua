@@ -211,6 +211,7 @@ for _, method in ipairs({
     "StartMoving",
     "StopMovingOrSizing",
     "SetAutoFocus",
+    "SetFrameStrata",
     "SetJustifyH",
     "SetJustifyV",
     "SetWordWrap",
@@ -375,6 +376,49 @@ local TEMPLATE_PARTS = {
     WowStyle1DropdownTemplate = function(_, widget)
         textures(widget, { "Background" })
     end,
+    -- Setting a new value calls OnValueChanged; drag(value) does it as a player's drag, with
+    -- OnInteractEnd when let go.
+    MinimalSliderWithSteppersTemplate = function(_, widget)
+        widget.callbacks = {}
+        widget.InteractionFlags = {
+            IsAnySet = function()
+                return widget.dragging == true
+            end,
+        }
+        function widget.Init(self, value, minValue, maxValue, steps, formatters)
+            self.minValue, self.maxValue, self.steps, self.formatters = minValue, maxValue, steps, formatters
+            self.value = value
+        end
+        function widget.RegisterCallback(self, event, fn, owner)
+            self.callbacks[event] = function(...)
+                fn(owner, ...)
+            end
+        end
+        function widget.SetValue(self, value)
+            if value == self.value then
+                return
+            end
+            self.value = value
+            if self.callbacks.OnValueChanged then
+                self.callbacks.OnValueChanged(value)
+            end
+        end
+        function widget.GetValue(self)
+            return self.value
+        end
+        function widget.label(self)
+            local _, formatter = next(self.formatters)
+            return formatter(self.value)
+        end
+        function widget.drag(self, value)
+            self.dragging = true
+            self:SetValue(value)
+            self.dragging = false
+            if self.callbacks.OnInteractEnd then
+                self.callbacks.OnInteractEnd()
+            end
+        end
+    end,
     PanelTabButtonTemplate = function(_, widget)
         local parts = { "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive" }
         textures(widget, parts)
@@ -429,13 +473,14 @@ function FakeUI.menu(dropdown)
     return root
 end
 
--- Finds a menu entry by its text along a path ("Dungeons", "Blackrock Depths").
+-- Finds a menu entry by its text along a path ("Dungeons", "Blackrock Depths"); an entry's text may
+-- add two spaces and more after it, such as suggested levels.
 function FakeUI.entry(root, ...)
     local current = root
     for _, text in ipairs({ ... }) do
         local found
         for _, entry in ipairs(current.entries) do
-            if entry.text == text then
+            if entry.text == text or entry.text:sub(1, #text + 2) == text .. "  " then
                 found = entry
             end
         end
@@ -466,7 +511,8 @@ function FakeUI.selected(entry)
 end
 
 -- Adds the frame API to a client's globals. Frames with no template, name or parent stay with
--- `plain` (the client's event frames). Returns the ui: created widgets, tooltip, whispers, invites.
+-- `plain` (the client's event frames). Returns the ui: created widgets, tooltip, whispers, invites,
+-- chatBox (the open chat box) and focus (the widget with keyboard focus).
 function FakeUI.install(globals, plain)
     local ui = { created = {}, tooltip = {}, whispers = {}, invites = {}, searches = {} }
     globals.CreateFrame = function(kind, name, parent, template)
@@ -485,6 +531,10 @@ function FakeUI.install(globals, plain)
     globals.UIParent = newWidget(ui, "Frame", "UIParent")
     globals.UIParent.width, globals.UIParent.height = 1920, 1080
     globals.UISpecialFrames = {}
+    globals.MinimalSliderWithSteppersMixin = {
+        Label = { Right = 2 },
+        Event = { OnValueChanged = "OnValueChanged", OnInteractEnd = "OnInteractEnd" },
+    }
     globals.ButtonFrameTemplate_HidePortrait = function(frame)
         frame.portraitHidden = true
     end
@@ -562,6 +612,11 @@ function FakeUI.install(globals, plain)
     globals.ChatFrameUtil = globals.ChatFrameUtil or {}
     globals.ChatFrameUtil.SendTellWithMessage = function(name, text)
         ui.whispers[#ui.whispers + 1] = { name = name, text = text }
+        ui.chatBox = { text = text }
+        ui.focus = ui.chatBox
+    end
+    globals.GetCurrentKeyBoardFocus = function()
+        return ui.focus
     end
     globals.C_PartyInfo = {
         InviteUnit = function(name)

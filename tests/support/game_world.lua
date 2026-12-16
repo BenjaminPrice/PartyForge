@@ -72,6 +72,42 @@ local function installFinder(world, client, lfgList, finder)
     }
 end
 
+-- Forever's talent API for one active spec group whose talent tree has the given groups
+-- ({ { displayName, pointsSpent }, ... }).
+function GameWorld.talents(trees)
+    local CONFIG, TREE = 70, 700
+    return {
+        C_SpecializationInfo = {
+            GetActiveSpecGroup = function()
+                return 1
+            end,
+            GetCombatConfigIDForSpecGroup = function(group)
+                return group == 1 and CONFIG or nil
+            end,
+        },
+        C_Traits = {
+            GetConfigInfo = function(configID)
+                return configID == CONFIG and { ID = CONFIG, treeIDs = { TREE } } or nil
+            end,
+            GetGroupDisplayInfoByTreeID = function(treeID)
+                local groups = {}
+                for index, tree in ipairs(treeID == TREE and trees or {}) do
+                    groups[index] = { groupID = 10 + index, treeID = TREE, orderIndex = index, displayName = tree[1] }
+                end
+                return groups
+            end,
+            GetGroupCurrencyInfo = function(configID, groupIDs)
+                local infos = {}
+                for _, groupID in ipairs(configID == CONFIG and groupIDs or {}) do
+                    local tree = trees[groupID - 10]
+                    infos[#infos + 1] = { traitNodeGroupID = groupID, currencyInfos = { { spent = tree[2] } } }
+                end
+                return infos
+            end,
+        },
+    }
+end
+
 function GameWorld.new()
     local world = { clock = 1000, timers = {}, clients = {}, external = {}, log = {} }
 
@@ -164,6 +200,7 @@ function GameWorld.new()
     -- classRoles ({ tank, healer, damage }: what UnitGetAvailableRoles returns; nothing when absent),
     -- leader (false: another member leads), party ({ { class, level, role } } for party1..),
     -- finder (the game's own listing calls: { refuse = true } makes the game refuse them)
+    -- spec ({ { treeName, pointsSpent }, ... }: the active talent config's trees; no talent API when nil)
     -- Options are read live, so a test can change them after login.
     function world.client(options)
         local client = {
@@ -175,6 +212,7 @@ function GameWorld.new()
             filters = {},
             hidden = {},
             shown = {},
+            printed = {},
         }
         local secrets = options.secrets or {}
         local globals = loader.partyForgeGlobals({
@@ -262,6 +300,19 @@ function GameWorld.new()
             end,
             UnitIsGroupLeader = function()
                 return options.leader ~= false
+            end,
+            C_SpecializationInfo = options.spec and GameWorld.talents(options.spec).C_SpecializationInfo,
+            C_Traits = options.spec and GameWorld.talents(options.spec).C_Traits,
+            UnitInParty = function(name)
+                for _, member in ipairs(options.party or {}) do
+                    if member.name == name then
+                        return true
+                    end
+                end
+                return false
+            end,
+            print = function(text)
+                client.printed[#client.printed + 1] = text
             end,
             UnitGetAvailableRoles = function()
                 local roles = options.classRoles

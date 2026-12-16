@@ -31,6 +31,7 @@ local peerStore
 local publisher
 local finderListing
 local ownListing
+local joinAsks
 local active = {}
 local started = false
 local onStart = {}
@@ -269,6 +270,11 @@ local function start()
         random = math.random,
         listings = listings,
         own = publisher,
+        asks = {
+            onAsk = function(_, sender, data)
+                joinAsks:onAsk(sender, data)
+            end,
+        },
         passive = openGroupLoaded,
         digests = {
             onFinderDigest = function(_, reporter, data)
@@ -305,6 +311,49 @@ local function start()
         catalog = function()
             return catalog
         end,
+    })
+    joinAsks = ns.JoinAsks.new({
+        now = now,
+        send = function(name, message)
+            return node:send(name, message)
+        end,
+        passive = function()
+            return openGroupLoaded
+        end,
+        networkOn = function()
+            return isOn("opengroup")
+        end,
+        me = function()
+            local class = reader:call(nil, "UnitClass", "player")
+            return {
+                classFile = class.status == ns.Access.AVAILABLE and class.values[2] or nil,
+                level = Player.level(reader) or 0,
+                roles = Boot.myRoles(),
+            }
+        end,
+        solo = function()
+            return ns.Party.read(reader).size <= 1
+        end,
+        groupListed = function()
+            local status = publisher:status()
+            return status ~= nil and status.kind == "group"
+        end,
+        inGroup = function(name)
+            return reader:call(nil, "UnitInParty", name).value == true
+                or reader:call(nil, "UnitInParty", Player.short(name)).value == true
+        end,
+        invite = function(name)
+            reader:call("C_PartyInfo", "InviteUnit", name)
+        end,
+        notify = function(text)
+            reader:call(nil, "print", "|cffff9933PartyForge:|r " .. text)
+        end,
+        className = function(classFile)
+            local names = _G.LOCALIZED_CLASS_NAMES_MALE
+            local name = type(names) == "table" and names[classFile]
+            return type(name) == "string" and name or nil
+        end,
+        short = Player.short,
     })
     for _, source in ipairs(ns.Preferences.SOURCES) do
         active[source] = isOn(source)
@@ -564,6 +613,8 @@ function Boot.status()
     local status = node:status()
     status.failures = { count = failures.count, last = failures.last }
     status.ownListing = ownListing:status()
+    status.joinAsks = joinAsks:status()
+    status.spec = ns.Talents.spec(reader)
     return status
 end
 
@@ -616,6 +667,30 @@ end
 -- The player's own listing (OwnListing); nil before login.
 function Boot.ownListing()
     return ownListing
+end
+
+-- Asking to join groups and the requests others send (JoinAsks); nil before login.
+function Boot.joinAsks()
+    return joinAsks
+end
+
+-- The role bits the player would fill: the roles of their saved listing their class can play, else
+-- every role their class can play; 0 when the game doesn't say.
+function Boot.myRoles()
+    if not ownListing then
+        return 0
+    end
+    local draft = savedSection("browser").draft
+    local _, bits = ownListing:playableRoles(type(draft) == "table" and draft or {})
+    if bits > 0 then
+        return bits
+    end
+    local classRoles = ns.Party.classRoles(reader)
+    if not classRoles then
+        return 0
+    end
+    local _, all = ownListing:playableRoles({ roles = classRoles })
+    return all
 end
 
 -- How many OpenGroup users PartyForge knows; nil before login.

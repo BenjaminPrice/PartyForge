@@ -9,11 +9,14 @@
 ## OptionalDeps: ElvUI, EllesmereUI
 
 Core\Namespace.lua
+Core\WhisperTemplate.lua
 Core\Preferences.lua
 Game\Access.lua
 Game\Capabilities.lua
 Game\Player.lua
 Game\Party.lua
+Game\Talents.lua
+Game\Whisper.lua
 Game\Shard.lua
 Game\Social.lua
 Game\GroupChat.lua
@@ -35,12 +38,14 @@ Discovery\NativeSource.lua
 Discovery\ChatSource.lua
 Discovery\RelaySource.lua
 Core\OwnListing.lua
+Core\JoinAsks.lua
 UI\BrowserModel.lua
 UI\ForgeLook.lua
 UI\Skin.lua
 UI\BrowserWindow.lua
 UI\ListingPanel.lua
 UI\OptionsPage.lua
+UI\SettingsPanel.lua
 Core\Boot.lua
 UI\Browser.lua
 Core\PublicApi.lua

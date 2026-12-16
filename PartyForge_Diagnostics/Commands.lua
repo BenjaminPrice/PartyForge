@@ -197,6 +197,15 @@ local function describeOwnListing(own)
     )
 end
 
+local function describeJoinAsks(asks, spec)
+    return string.format(
+        "  asking to join: %d waiting for you, %d groups asked; your spec reads as %s",
+        asks.waiting,
+        asks.asked,
+        spec or "unknown"
+    )
+end
+
 local function reportNode(status, listings)
     report(
         string.format(
@@ -223,6 +232,9 @@ local function reportNode(status, listings)
     )
     report(describeProbes(status))
     report(describeOwnListing(status.ownListing))
+    if status.joinAsks then
+        report(describeJoinAsks(status.joinAsks, status.spec))
+    end
     local counts = status.listingStats
     report(
         string.format(

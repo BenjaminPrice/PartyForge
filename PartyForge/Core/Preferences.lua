@@ -54,10 +54,18 @@ function Preferences.new(saved)
         saved.sources[source] = saved.sources[source] ~= false
     end
     saved.rememberPeers = saved.rememberPeers ~= false
+    if type(saved.whispers) ~= "table" then
+        saved.whispers = {}
+    end
+    for kind, text in pairs(saved.whispers) do
+        if not ns.WhisperTemplate.isKind(kind) or type(text) ~= "string" or text == "" then
+            saved.whispers[kind] = nil
+        end
+    end
     return setmetatable({ saved = saved, session = saved.look, listeners = {} }, Methods)
 end
 
--- fn(key) after any change; key is "look", "scale", "sources" or "rememberPeers".
+-- fn(key) after any change; key is "look", "scale", "sources", "rememberPeers" or "whispers".
 function Methods:subscribe(fn)
     self.listeners[#self.listeners + 1] = fn
 end
@@ -133,4 +141,37 @@ function Methods:setRememberPeers(on)
     self.saved.rememberPeers = on == true
     self:changed("rememberPeers")
     return true
+end
+
+-- The player's wording for a whisper (WhisperTemplate.KINDS), or the default.
+function Methods:whisperTemplate(kind)
+    return self.saved.whispers[kind] or ns.WhisperTemplate.DEFAULTS[kind]
+end
+
+-- An empty text or the default's own wording keeps the default.
+function Methods:setWhisperTemplate(kind, text)
+    if not ns.WhisperTemplate.isKind(kind) or type(text) ~= "string" then
+        return false
+    end
+    local custom = (text ~= "" and text ~= ns.WhisperTemplate.DEFAULTS[kind]) and text or nil
+    if custom == self.saved.whispers[kind] then
+        return false
+    end
+    self.saved.whispers[kind] = custom
+    self:changed("whispers")
+    return true
+end
+
+-- Puts every setting back to its default; true when the look changed.
+function Methods:restoreDefaults()
+    local lookChanged = self:setLook(Preferences.DEFAULT_LOOK)
+    self:setScale(Preferences.DEFAULT_SCALE)
+    for _, source in ipairs(Preferences.SOURCES) do
+        self:setSource(source, true)
+    end
+    self:setRememberPeers(true)
+    for _, kind in ipairs(ns.WhisperTemplate.KINDS) do
+        self:setWhisperTemplate(kind, "")
+    end
+    return lookChanged
 end

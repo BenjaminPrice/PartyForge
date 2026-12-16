@@ -48,14 +48,22 @@ local Window = {
     HEADER_ACCENT_WIDTH = 3,
     SETTINGS_ICON = "GM-icon-settings",
     SETTINGS_SIZE = 18,
+    SECOND_BUTTON_WIDTH = 92,
     BROWSE_TAB = 1,
     LISTING_TAB = 2,
-    TAB_LABELS = { "Browse Groups", "Create Listing" },
+    SETTINGS_TAB = 3,
+    TAB_LABELS = { "Browse Groups", "Create Listing", "Settings" },
     EDIT_LISTING_LABEL = "Edit Listing",
 }
 ns.BrowserWindow = Window
 
 local Model = ns.BrowserModel
+
+-- An activity's menu text: its name and, in grey, its suggested levels.
+function Window.activityText(activity)
+    local levels = Model.levelText(activity)
+    return levels and (activity.name .. "  " .. Window.GREY .. levels .. "|r") or activity.name
+end
 
 local Methods = {}
 Methods.__index = Methods
@@ -65,8 +73,10 @@ Methods.__index = Methods
 --   player() -> { name, level, className }; isMe(name); className(classFile) -> string|nil; now()
 --   saved() -> table kept between sessions; skin (Skin); scale() -> window scale
 --   sourceOn(origin) -> whether the player has that source turned on in settings
---   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name); openSettings()
---   ownListing() -> OwnListing|nil
+--   canSearch() -> ok, reason; search(categoryID); whisper(name, text); invite(name)
+--   preferences() -> Preferences|nil; looks(); knownPeerCount(); forgetPeers(); confirm(request); reload()
+--   whisperTemplate(kind) -> the wording for a whisper (WhisperTemplate)
+--   ownListing() -> OwnListing|nil; joinAsks() -> JoinAsks|nil
 function Window.new(deps)
     return setmetatable({ deps = deps, rows = {}, ticks = 0, revision = -1, tab = Window.BROWSE_TAB }, Methods)
 end
@@ -259,7 +269,7 @@ function Methods:buildFilters()
         for _, category in ipairs(Model.activityMenu(self.deps.catalog())) do
             local submenu = root:CreateButton(category.name)
             for _, activity in ipairs(category.activities) do
-                submenu:CreateCheckbox(activity.name, function(id)
+                submenu:CreateCheckbox(Window.activityText(activity), function(id)
                     return Model.hasActivity(state, id)
                 end, function(id)
                     Model.toggleActivity(state, id)
@@ -414,6 +424,7 @@ local function classColored(classFile, text)
     local color = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
     return color and color:WrapTextInColorCode(text) or text
 end
+Window.classColored = classColored
 
 local function nameText(row)
     local name = classColored(row.classFile, row.name or "...")
@@ -440,7 +451,19 @@ local function footerText(row)
 end
 
 function Methods:context()
-    return { player = self.deps.player(), isMe = self.deps.isMe, className = self.deps.className }
+    local asks = self.deps.joinAsks()
+    return {
+        player = self.deps.player(),
+        isMe = self.deps.isMe,
+        className = self.deps.className,
+        whisperTemplate = self.deps.whisperTemplate,
+        canAsk = asks and function()
+            return asks:canAsk()
+        end,
+        askedAt = asks and function(name)
+            return asks:askedAt(name)
+        end,
+    }
 end
 
 -- The selected card's details, beside the window.
@@ -523,16 +546,33 @@ function Methods:showDetails(card)
     GameTooltip:Show()
 end
 
+-- The card's second button: Invite for players, Ask to join for OpenGroup groups.
+local function secondAction(details, row)
+    if details.ask then
+        return "ask"
+    end
+    return row.section == "player" and "invite" or nil
+end
+
 function Methods:contact(card, action)
     local row = card.row
     if not row then
         return
     end
     local details = Model.details(row, self:context())
+    if action == "second" then
+        action = secondAction(details, row)
+    end
     if action == "whisper" and details.whisper.enabled then
         self.deps.whisper(details.whisper.target, details.whisper.text)
     elseif action == "invite" and details.invite.enabled then
         self.deps.invite(details.invite.target)
+    elseif action == "ask" and details.ask.enabled then
+        local asks = self.deps.joinAsks()
+        if asks and asks:ask(details.ask.target, details.ask.need) then
+            self.deps.whisper(details.whisper.target, details.whisper.text)
+        end
+        self:refresh()
     end
 end
 
@@ -541,12 +581,31 @@ function Methods:contactTooltip(card, action)
     if not row then
         return nil
     end
-    local entry = Model.details(row, self:context())[action]
+    local details = Model.details(row, self:context())
+    if action == "second" then
+        action = secondAction(details, row)
+        if not action then
+            return nil
+        end
+    end
+    local entry = details[action]
     if entry.reason then
         return { entry.reason }
     end
     if action == "whisper" then
         return { "Opens a whisper you can edit; nothing is sent until you press Enter." }
+    elseif action == "ask" then
+        local lines = {
+            "Sends the leader your class, level and roles through OpenGroup, and opens a whisper you can edit.",
+        }
+        if entry.askedAt then
+            table.insert(
+                lines,
+                1,
+                string.format("You asked %s ago; click to ask again.", Model.ageText(self.deps.now() - entry.askedAt))
+            )
+        end
+        return lines
     end
     return { "Invites this player to your group." }
 end
@@ -579,12 +638,12 @@ function Methods:createCard(card)
     withTooltip(card.whisper, function()
         return self:contactTooltip(card, "whisper")
     end)
-    card.invite = self:button(card, "Invite", 70, function()
-        self:contact(card, "invite")
+    card.invite = self:button(card, "Invite", Window.SECOND_BUTTON_WIDTH, function()
+        self:contact(card, "second")
     end)
     card.invite:SetPoint("RIGHT", card.whisper, "LEFT", -4, 0)
     withTooltip(card.invite, function()
-        return self:contactTooltip(card, "invite")
+        return self:contactTooltip(card, "second")
     end)
 
     card.size:SetPoint("RIGHT", card.invite, "LEFT", -12, 0)
@@ -613,11 +672,17 @@ function Methods:initCard(card, row)
     card.roles:SetText(rolesMarkup(row))
     card.size:SetText(row.size)
     card.badges:SetText(badgeText(row))
-    local isPlayer = row.section == "player"
-    card.invite:SetShown(isPlayer)
     local details = Model.details(row, self:context())
+    local second = secondAction(details, row)
+    card.invite:SetShown(second ~= nil)
+    if second == "ask" then
+        card.invite:SetText(details.ask.askedAt and "Asked" or "Ask to join")
+        card.invite:SetEnabled(details.ask.enabled)
+    elseif second == "invite" then
+        card.invite:SetText("Invite")
+        card.invite:SetEnabled(details.invite.enabled)
+    end
     card.whisper:SetEnabled(details.whisper.enabled)
-    card.invite:SetEnabled(details.invite.enabled)
 end
 
 function Methods:initHeader(header, entry)
@@ -723,6 +788,10 @@ end
 
 function Methods:refreshTabs()
     local label = self.listing:isListed() and Window.EDIT_LISTING_LABEL or Window.TAB_LABELS[Window.LISTING_TAB]
+    local waiting = self.listing:askCount()
+    if waiting > 0 then
+        label = string.format("%s (%d)", label, waiting)
+    end
     local tab = self.tabs[Window.LISTING_TAB]
     if tab:GetText() ~= label then
         tab:SetText(label)
@@ -739,6 +808,7 @@ function Methods:arrange()
     frame.Inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(pad - 4), Window.LIST_BOTTOM - 4)
     self:arrangeTopRow()
     self.listing:arrange(pad, Window.PAGE_TOP, pad + 16, Window.LIST_BOTTOM)
+    self.settings:arrange(pad, Window.PAGE_TOP, pad, Window.LIST_BOTTOM)
     self.scrollBox:ClearAllPoints()
     self.scrollBox:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -Window.LIST_TOP)
     self.scrollBox:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(pad + 16), Window.LIST_BOTTOM)
@@ -776,9 +846,11 @@ function Methods:build()
     self.browsePage = CreateFrame("Frame", nil, frame)
     self.browsePage:SetAllPoints(frame)
     self.listing = ns.ListingPanel.new(self)
+    self.settings = ns.SettingsPanel.new(self)
     self:buildFilters()
     self:buildList()
     self.listing:build()
+    self.settings:build()
     self:buildStatus()
     self:buildTabs()
     self:restorePlacement()
@@ -806,7 +878,7 @@ function Methods:buildSettingsButton()
     gear:SetNormalAtlas(Window.SETTINGS_ICON)
     gear:SetHighlightAtlas(Window.SETTINGS_ICON, "ADD")
     gear:SetScript("OnClick", function()
-        self.deps.openSettings()
+        self:selectTab(self.tab == Window.SETTINGS_TAB and Window.BROWSE_TAB or Window.SETTINGS_TAB)
     end)
     withTooltip(gear, { "PartyForge settings" })
     self.settingsButton = gear
@@ -876,6 +948,7 @@ function Methods:refresh()
     local empty = Model.emptyText(total, #self.rows, sources, deps.peerCount())
     self.browsePage:SetShown(self.tab == Window.BROWSE_TAB)
     self.listing:refresh(self.tab == Window.LISTING_TAB)
+    self.settings:refresh(self.tab == Window.SETTINGS_TAB)
     self:refreshTabs()
     self.emptyText:SetText(empty or "")
     self.emptyText:SetShown(empty ~= nil)
@@ -895,4 +968,12 @@ end
 
 function Methods:isShown()
     return self.frame ~= nil and self.frame:IsShown()
+end
+
+function Methods:showSettings()
+    if not self.frame then
+        self:build()
+    end
+    self.frame:Show()
+    self:selectTab(Window.SETTINGS_TAB)
 end
