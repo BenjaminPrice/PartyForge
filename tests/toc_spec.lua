@@ -86,6 +86,7 @@ describe("PartyForge load", function()
                 openSettings = ns.Browser.openSettings,
                 skin = ns.Browser.skinStatus,
             },
+            Queue = { join = ns.Boot.joinQueue, leave = ns.Boot.leaveQueue, status = ns.Boot.queueStatus },
             OpenGroup = { status = ns.Boot.status, listings = ns.Boot.listings, ping = ns.Boot.ping },
         }, env.PartyForge)
         assert.are.same(

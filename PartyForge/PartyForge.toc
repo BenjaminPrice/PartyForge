@@ -17,6 +17,7 @@ Game\Player.lua
 Game\Party.lua
 Game\Talents.lua
 Game\Whisper.lua
+Game\QueueChannel.lua
 Game\Shard.lua
 Game\Social.lua
 Game\GroupChat.lua
@@ -26,6 +27,10 @@ Game\GroupFinderListing.lua
 Data\Catalog.lua
 Data\ChatPost.lua
 Match\Composer.lua
+Match\QueueCodec.lua
+Match\QueueBoard.lua
+Match\QueueSession.lua
+Match\QueueNetwork.lua
 Network\SendQueue.lua
 Network\InboundBudget.lua
 Interop\OpenGroupCodec.lua

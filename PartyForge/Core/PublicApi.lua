@@ -50,6 +50,14 @@ PartyForge = {
         -- { look, suite = "EllesmereUI"|"ElvUI"|"PartyForge"|"Forever", lastError }
         skin = ns.Browser.skinStatus,
     },
+    Queue = {
+        -- Joins (or changes) the queue alone for activity ids; returns true, or false and a reason.
+        join = ns.Boot.joinQueue,
+        leave = ns.Boot.leaveQueue,
+        -- Snapshot copy: queued, session, revision, waited, activities, roles, entries heard, stats, channel,
+        -- preview (the group the match engine would pick); nil before login.
+        status = ns.Boot.queueStatus,
+    },
     OpenGroup = {
         -- Snapshot copy of the OpenGroup node; nil before login.
         status = ns.Boot.status,

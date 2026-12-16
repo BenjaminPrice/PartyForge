@@ -75,7 +75,7 @@ describe("PartyForge Diagnostics commands", function()
         assert.are.same({}, world.db().entries)
         assert.are.equal(
             "PartyForge Diagnostics: commands: catalog, chatlog on|off, inventory, listings, native on|off|snapshot, "
-                .. "ping, party, og, opengroup on|off, search [category], status, clear",
+                .. "ping, party, og, opengroup on|off, queue, search [category], status, clear",
             world.printed[3]
         )
         assert.are.equal("PartyForge Diagnostics: usage: /pfdiag native on|off|snapshot", world.printed[4])
@@ -797,5 +797,142 @@ describe("Chat log", function()
 
         assert.are.same({}, world.db().chatlog.lines)
         assert.are.equal("PartyForge Diagnostics: usage: /pfdiag chatlog on|off", world.lastPrinted())
+    end)
+end)
+
+describe("/pfdiag queue", function()
+    local NAMES = { [799] = "Deadmines", [807] = "Uldaman" }
+
+    local function status(queued)
+        return {
+            queued = queued,
+            session = queued and "ab" or nil,
+            revision = queued and 2 or nil,
+            waited = queued and 42 or nil,
+            activities = queued and { 799, 807 } or nil,
+            roles = queued and { tank = true, dps = true } or nil,
+            channel = {
+                name = "PartyForgeQueue",
+                index = queued and 5 or nil,
+                sent = 3,
+                failed = 1,
+                lastFailure = "9",
+            },
+            stats = { sent = 4, received = 6, relayed = 2, dropped = { malformed = 1, ["not owner"] = 2 } },
+            entries = {
+                {
+                    id = "He Al",
+                    since = 900,
+                    waited = 100,
+                    activities = { 799 },
+                    members = { { name = "He Al", roles = { healer = true } } },
+                },
+            },
+            preview = queued and {
+                activity = 799,
+                entries = { "Ji Unit", "He Al" },
+                roles = { ["Ji Unit"] = "tank", ["He Al"] = "healer" },
+            } or nil,
+        }
+    end
+
+    local function withQueue(world, queued, joins)
+        world.globals.PartyForge.Catalog = {
+            name = function(id)
+                return NAMES[id] or ("Unknown activity " .. id)
+            end,
+            byAlias = function(text)
+                return text:lower() == "dm" and { 799, 813 } or {}
+            end,
+        }
+        world.globals.PartyForge.Queue = {
+            status = function()
+                return status(queued)
+            end,
+            join = function(ids)
+                joins[#joins + 1] = ids
+                if ids[1] == 1 then
+                    return false, "no roles"
+                end
+                return true
+            end,
+            leave = function()
+                joins[#joins + 1] = "leave"
+            end,
+        }
+    end
+
+    it("says when the queue has not started", function()
+        local world = harness.new()
+
+        world.slash("queue")
+
+        assert.are.equal("PartyForge Diagnostics: queue not started yet", world.lastPrinted())
+    end)
+
+    it("prints the player's place, the channel, counts, players heard and the match preview", function()
+        local world = harness.new()
+        withQueue(world, true, {})
+
+        world.slash("queue")
+
+        assert.are.same({
+            "PartyForge Diagnostics: Queue: queued for Deadmines, Uldaman as tank/dps (waited 42s, revision 2)",
+            "PartyForge Diagnostics:   channel PartyForgeQueue: joined as 5; sent 3, failed 1 (last: 9)",
+            "PartyForge Diagnostics:   whispers sent 4, received 6, passed on 2; dropped: 1 malformed, 2 not owner",
+            "PartyForge Diagnostics:   heard 1 queued players",
+            "PartyForge Diagnostics:   He Al: Deadmines; healer; waited 100s",
+            "PartyForge Diagnostics:   match preview: Deadmines: Ji Unit (tank), He Al (healer)",
+        }, world.printed)
+    end)
+
+    it("prints an empty queue", function()
+        local world = harness.new()
+        withQueue(world, false, {})
+
+        world.slash("queue")
+
+        assert.are.equal("PartyForge Diagnostics: Queue: not queued", world.printed[1])
+        assert.are.equal(
+            "PartyForge Diagnostics:   channel PartyForgeQueue: not joined; sent 3, failed 1 (last: 9)",
+            world.printed[2]
+        )
+        assert.are.equal("PartyForge Diagnostics:   match preview: no complete group yet", world.lastPrinted())
+    end)
+
+    it("joins by id or dungeon name, leaves, and explains usage", function()
+        local world = harness.new()
+        local joins = {}
+        withQueue(world, false, joins)
+
+        world.slash("queue join 807, dm")
+        assert.are.equal("PartyForge Diagnostics: queued for Uldaman, Deadmines", world.lastPrinted())
+        world.slash("queue join 1")
+        assert.are.equal("PartyForge Diagnostics: not queued: no roles", world.lastPrinted())
+        world.slash("queue join nowhere")
+        assert.are.equal("PartyForge Diagnostics: unknown activity: nowhere", world.lastPrinted())
+        world.slash("queue leave")
+        assert.are.equal("PartyForge Diagnostics: left the queue", world.lastPrinted())
+        world.slash("queue join")
+        assert.are.equal(
+            "PartyForge Diagnostics: usage: /pfdiag queue [join <dungeon or id>, ...|leave|log]",
+            world.lastPrinted()
+        )
+
+        assert.are.same({ { 807, 799 }, { 1 }, "leave" }, joins)
+    end)
+
+    it("logs the queue without other players' names", function()
+        local world = harness.new()
+        withQueue(world, true, {})
+
+        world.slash("queue log")
+
+        local entry = world.entries("queue")[1]
+        assert.are.same({ { activities = { 799 }, roles = "healer", size = 1, waited = 100 } }, entry.data.entries)
+        assert.are.same({ activity = 799, entries = 2 }, entry.data.preview)
+        assert.are.equal("tank/dps", entry.data.roles)
+        assert.is_false(containsText(entry.data, "He Al"))
+        assert.is_false(containsText(entry.data, "Ji Unit"))
     end)
 end)

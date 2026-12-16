@@ -32,6 +32,7 @@ local publisher
 local finderListing
 local ownListing
 local joinAsks
+local queueNetwork
 local active = {}
 local started = false
 local onStart = {}
@@ -94,6 +95,27 @@ local function broadcast(message, distribution)
     pcall(C_ChatInfo.SendAddonMessage, Codec.PREFIX, message, distribution)
 end
 
+local function sendAddon(prefix, message, distribution, target)
+    local ok, result = pcall(C_ChatInfo.SendAddonMessage, prefix, message, distribution, target)
+    if not ok then
+        return "error"
+    end
+    return result
+end
+
+local function queueWhisper(target, message)
+    node:noteSent(target)
+    return sendAddon(ns.QueueCodec.PREFIX, message, "WHISPER", target)
+end
+
+local function chatWindows()
+    local windows = {}
+    for index = 1, tonumber(_G.NUM_CHAT_WINDOWS) or 10 do
+        windows[#windows + 1] = _G["ChatFrame" .. index]
+    end
+    return windows
+end
+
 local function groupDistribution()
     if (reader:call(nil, "GetNumGroupMembers").value or 0) <= 1 then
         return nil
@@ -131,9 +153,11 @@ local function addSystemFilter()
     end
 end
 
-local function registerPrefix()
-    if reader:call("C_ChatInfo", "IsAddonMessagePrefixRegistered", Codec.PREFIX).value ~= true then
-        C_ChatInfo.RegisterAddonMessagePrefix(Codec.PREFIX)
+local function registerPrefixes()
+    for _, prefix in ipairs({ Codec.PREFIX, ns.QueueCodec.PREFIX }) do
+        if reader:call("C_ChatInfo", "IsAddonMessagePrefixRegistered", prefix).value ~= true then
+            C_ChatInfo.RegisterAddonMessagePrefix(prefix)
+        end
     end
 end
 
@@ -355,12 +379,52 @@ local function start()
         end,
         short = Player.short,
     })
+    queueNetwork = ns.QueueNetwork.new({
+        clock = clock,
+        session = ns.QueueSession.new({
+            clock = clock,
+            newSession = function()
+                return string.format("%04x%04x", math.random(0, 0xffff), math.random(0, 0xffff))
+            end,
+        }),
+        board = ns.QueueBoard.new({ clock = clock }),
+        budget = ns.InboundBudget.new({ clock = clock }),
+        whisper = function(name, message)
+            queue:enqueue(name, message, ns.SendQueue.PRIORITY, queueWhisper)
+        end,
+        broadcast = function(message, distribution)
+            sendAddon(ns.QueueCodec.PREFIX, message, distribution)
+        end,
+        channel = ns.QueueChannel.new({ reader = reader, sendAddon = sendAddon, chatWindows = chatWindows }),
+        peers = function(max)
+            local names = {}
+            for _, name in ipairs(peerStore:recent(nil, true, isIgnored)) do
+                local version = peerStore:get(name).version
+                if #names < max and type(version) == "string" and version:sub(1, 3) == "PF-" then
+                    names[#names + 1] = name
+                end
+            end
+            return names
+        end,
+        groupDistribution = groupDistribution,
+        inGuild = function()
+            return reader:call(nil, "IsInGuild").value == true
+        end,
+        isMe = isMe,
+        short = Player.short,
+        relayOn = function()
+            return isOn("opengroup")
+        end,
+        catalog = function()
+            return catalog
+        end,
+    })
     for _, source in ipairs(ns.Preferences.SOURCES) do
         active[source] = isOn(source)
     end
     preferences:subscribe(applyPreferences)
 
-    registerPrefix()
+    registerPrefixes()
     addSystemFilter()
     C_Timer.NewTicker(Boot.PUMP_INTERVAL, function()
         guarded(queue.pump, queue)
@@ -372,6 +436,7 @@ local function start()
         guarded(native.expire, native)
         guarded(chat.expire, chat)
         guarded(relays.expire, relays)
+        guarded(queueNetwork.tick, queueNetwork)
     end)
     C_Timer.NewTicker(Boot.NEARBY_INTERVAL, function()
         guarded(node.nearbyTick, node)
@@ -461,8 +526,13 @@ end
 local handlers = {}
 
 function handlers.CHAT_MSG_ADDON(prefix, message, distribution, sender)
-    if readable(prefix, message, distribution, sender) and prefix == Codec.PREFIX then
+    if not readable(prefix, message, distribution, sender) then
+        return
+    end
+    if prefix == Codec.PREFIX then
         guarded(node.receive, node, message, distribution, sender)
+    elseif prefix == ns.QueueCodec.PREFIX then
+        guarded(queueNetwork.receive, queueNetwork, message, sender)
     end
 end
 
@@ -471,6 +541,9 @@ local function partyChanged()
 end
 
 function handlers.GROUP_ROSTER_UPDATE()
+    if ns.Party.read(reader).size > 1 and queueNetwork:isQueued() then
+        guarded(queueNetwork.leave, queueNetwork)
+    end
     guarded(node.greetGroup, node)
     partyChanged()
     refreshShardSoon()
@@ -722,4 +795,64 @@ function Boot.ping(name)
         return nil
     end
     return node:ping(name)
+end
+
+local ROLE_BITS = { { "tank", ns.Party.TANK }, { "healer", ns.Party.HEALER }, { "dps", ns.Party.DAMAGE } }
+
+-- Joins the queue alone for the given activities, as the roles the player would fill.
+-- Returns true, or false and a reason.
+function Boot.joinQueue(activities)
+    if not queueNetwork then
+        return false, "not started"
+    end
+    if ns.Party.read(reader).size > 1 then
+        return false, "only solo players can queue for now"
+    end
+    if type(activities) ~= "table" or #activities == 0 then
+        return false, "no activities"
+    end
+    for _, id in ipairs(activities) do
+        local activity = catalog:matchable(id) and catalog:get(id)
+        if not (activity and ns.Composer.SLOTS[activity.size]) then
+            return false, "not a five-player dungeon: " .. tostring(id)
+        end
+    end
+    local bits, roles, any = Boot.myRoles(), {}, false
+    for _, pair in ipairs(ROLE_BITS) do
+        if bits % (pair[2] * 2) >= pair[2] then
+            roles[pair[1]] = true
+            any = true
+        end
+    end
+    local me = Player.unitName(reader, "player")
+    if not any or not me then
+        return false, "no roles"
+    end
+    local members = { { name = me, roles = roles } }
+    local announced
+    if queueNetwork:isQueued() then
+        announced = queueNetwork:change(activities, members)
+    else
+        announced = queueNetwork:join(activities, members)
+    end
+    if not announced then
+        return false, "cannot announce"
+    end
+    return true
+end
+
+function Boot.leaveQueue()
+    if queueNetwork then
+        guarded(queueNetwork.leave, queueNetwork)
+    end
+end
+
+-- Snapshot copy of the queue (own entry, entries heard, counts, channel, match preview); nil before login.
+function Boot.queueStatus()
+    if not queueNetwork then
+        return nil
+    end
+    local status = queueNetwork:status()
+    status.channel = queueNetwork.deps.channel:status()
+    return status
 end

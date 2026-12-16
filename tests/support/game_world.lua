@@ -109,7 +109,8 @@ function GameWorld.talents(trees)
 end
 
 function GameWorld.new()
-    local world = { clock = 1000, timers = {}, clients = {}, external = {}, log = {} }
+    -- channelsDeliver = false: addon messages sent on custom channels report success but reach no one.
+    local world = { clock = 1000, timers = {}, clients = {}, external = {}, log = {}, channelsDeliver = true }
 
     local function schedule(seconds, callback, interval)
         world.timers[#world.timers + 1] = { at = world.clock + seconds, callback = callback, interval = interval }
@@ -175,6 +176,15 @@ function GameWorld.new()
             end
             return
         end
+        if distribution == "CHANNEL" then
+            local channel = from.channelByIndex[target]
+            for _, client in ipairs(world.clients) do
+                if channel and world.channelsDeliver and client.joined[channel] then
+                    deliver(client, prefix, message, "CHANNEL", from.fullName)
+                end
+            end
+            return
+        end
         for _, client in ipairs(world.clients) do
             if client ~= from then
                 local reached = (distribution == "GUILD" and client.guild and client.guild == from.guild)
@@ -201,6 +211,7 @@ function GameWorld.new()
     -- leader (false: another member leads), party ({ { class, level, role } } for party1..),
     -- finder (the game's own listing calls: { refuse = true } makes the game refuse them)
     -- spec ({ { treeName, pointsSpent }, ... }: the active talent config's trees; no talent API when nil)
+    -- channelJoin (false: joining custom channels fails)
     -- Options are read live, so a test can change them after login.
     function world.client(options)
         local client = {
@@ -213,7 +224,18 @@ function GameWorld.new()
             hidden = {},
             shown = {},
             printed = {},
+            joined = {},
+            channelByIndex = {},
+            chatWindows = {},
         }
+        for index = 1, 2 do
+            client.chatWindows[index] = {
+                removed = {},
+                RemoveChannel = function(self, name)
+                    self.removed[#self.removed + 1] = name
+                end,
+            }
+        end
         local secrets = options.secrets or {}
         local globals = loader.partyForgeGlobals({
             PartyForgeDB = options.savedVariables,
@@ -350,9 +372,31 @@ function GameWorld.new()
             GetChannelList = function()
                 return unpack(options.channels or { 1, "General - Orgrimmar 47", false, 2, "Trade 47", false })
             end,
-            GetChannelName = function()
+            GetChannelName = function(name)
+                local index = type(name) == "string" and client.joined[name]
+                if index then
+                    return index, name
+                end
                 return 0, nil
             end,
+            JoinTemporaryChannel = function(name)
+                if options.channelJoin ~= false and not client.joined[name] then
+                    local index = 5
+                    while client.channelByIndex[index] do
+                        index = index + 1
+                    end
+                    client.joined[name], client.channelByIndex[index] = index, name
+                end
+            end,
+            LeaveChannelByName = function(name)
+                local index = client.joined[name]
+                if index then
+                    client.joined[name], client.channelByIndex[index] = nil, nil
+                end
+            end,
+            NUM_CHAT_WINDOWS = 2,
+            ChatFrame1 = client.chatWindows[1],
+            ChatFrame2 = client.chatWindows[2],
             GetNumGroupMembers = function()
                 return options.groupSize or 0
             end,
