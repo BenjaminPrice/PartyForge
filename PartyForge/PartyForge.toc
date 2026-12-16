@@ -25,6 +25,7 @@ Game\NativeResults.lua
 Game\GroupFinderListing.lua
 Data\Catalog.lua
 Data\ChatPost.lua
+Match\Composer.lua
 Network\SendQueue.lua
 Network\InboundBudget.lua
 Interop\OpenGroupCodec.lua
