@@ -10,6 +10,7 @@
 
 Core\Namespace.lua
 Core\WhisperTemplate.lua
+Core\RoleNames.lua
 Core\Preferences.lua
 Game\Access.lua
 Game\Capabilities.lua
@@ -31,6 +32,7 @@ Match\QueueCodec.lua
 Match\QueueBoard.lua
 Match\QueueSession.lua
 Match\QueueNetwork.lua
+Match\QueueMatcher.lua
 Network\SendQueue.lua
 Network\InboundBudget.lua
 Interop\OpenGroupCodec.lua
@@ -52,6 +54,8 @@ UI\BrowserWindow.lua
 UI\ListingPanel.lua
 UI\OptionsPage.lua
 UI\SettingsPanel.lua
+UI\QueuePanel.lua
+UI\ReadyDialog.lua
 Core\Boot.lua
 UI\Browser.lua
 Core\PublicApi.lua

@@ -19,6 +19,7 @@ local Panel = {
     TITLE_WIDTH = 320,
     NOTE_WIDTH = 460,
     ROLE_STEP = 110,
+    ROLE_GAP = 18,
     MAX_ACTIVITIES = 3,
     TITLE_LETTERS = 40,
     NOTE_LETTERS = 60,
@@ -242,18 +243,23 @@ function Methods:activityMenu(root)
     end
 end
 
-function Methods:buildRoles(editor)
-    local row = CreateFrame("Frame", nil, editor)
+-- A row of role checkboxes, each with its icon and the player's name for the role, placed one after
+-- another by text width. onClick(role, checked). Returns the row and the checks by role.
+function Panel.roleRow(parent, onClick)
+    local row = CreateFrame("Frame", nil, parent)
     row:SetSize(Panel.ROLE_STEP * #Model.ROLES, 26)
-    self.roleRow, self.roleButtons = row, {}
-    for index, role in ipairs(Model.ROLES) do
+    local checks, previous = {}, nil
+    for _, role in ipairs(Model.ROLES) do
         local check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
         check:SetSize(24, 24)
-        check:SetPoint("LEFT", row, "LEFT", (index - 1) * Panel.ROLE_STEP, 0)
+        if previous then
+            check:SetPoint("LEFT", previous.name, "RIGHT", Panel.ROLE_GAP, 0)
+        else
+            check:SetPoint("LEFT", row, "LEFT", 0, 0)
+        end
         check:SetMotionScriptsWhileDisabled(true)
         check:SetScript("OnClick", function(button)
-            self.draft.roles[role] = button:GetChecked() and true or nil
-            self:refreshEditor()
+            onClick(role, button:GetChecked() == true)
         end)
         local icon = row:CreateTexture(nil, "ARTWORK")
         icon:SetSize(20, 20)
@@ -261,10 +267,28 @@ function Methods:buildRoles(editor)
         icon:SetAtlas(ns.BrowserWindow.ROLE_ATLAS[role])
         local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         name:SetPoint("LEFT", icon, "RIGHT", 4, 0)
-        name:SetText(ns.BrowserWindow.ROLE_LABELS[role])
+        name:SetText(ns.RoleNames.name(role))
         check.icon, check.name, check.role = icon, name, role
-        self.roleButtons[role] = check
+        checks[role], previous = check, check
     end
+    return row, checks
+end
+
+-- Shows the player's current role names on a row from roleRow.
+function Panel.refreshRoleNames(checks)
+    for role, check in pairs(checks) do
+        local name = ns.RoleNames.name(role)
+        if check.name:GetText() ~= name then
+            check.name:SetText(name)
+        end
+    end
+end
+
+function Methods:buildRoles(editor)
+    self.roleRow, self.roleButtons = Panel.roleRow(editor, function(role, checked)
+        self.draft.roles[role] = checked or nil
+        self:refreshEditor()
+    end)
 end
 
 function Methods:buildEditor()
@@ -588,6 +612,7 @@ function Methods:refresh(shown)
     if listed then
         self.stripText:SetText(Panel.stripText(self:own():status(), self.deps.catalog(), self.deps.now()))
     end
+    Panel.refreshRoleNames(self.roleButtons)
     self:refreshEditor()
 end
 

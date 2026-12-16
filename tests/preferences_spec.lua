@@ -14,6 +14,7 @@ describe("Preferences", function()
             sources = { native = true, opengroup = true, chat = true, relay = true },
             rememberPeers = true,
             whispers = {},
+            roleNames = {},
         }, saved)
         assert.are.equal("auto", preferences:sessionLook())
         assert.is_true(preferences:remembersPeers())
@@ -129,5 +130,27 @@ describe("Preferences", function()
         assert.is_true(preferences:setWhisperTemplate("invite", ""))
         assert.are.same({}, saved.whispers)
         assert.are.same({ "whispers", "whispers", "whispers" }, changes)
+    end)
+end)
+
+describe("Role name preferences", function()
+    it("keeps a typed name safe and short, and an empty or default name means the default", function()
+        local saved = {}
+        local preferences = Preferences.new(saved)
+
+        assert.is_true(preferences:setRoleName("damage", "  |cffff0000Glass cannon of doom forever|r\n"))
+        assert.are.equal("cffff0000Glass canno", preferences:roleName("damage"))
+        assert.is_true(preferences:setRoleName("damage", "Damage"))
+        assert.is_nil(saved.roleNames.damage)
+        assert.is_false(preferences:setRoleName("mage", "Caster"))
+        assert.are.equal("Tank", preferences:roleName("tank"))
+    end)
+
+    it("drops saved names that are empty or for unknown roles", function()
+        local saved = { roleNames = { tank = "Prot", healer = "  ", wizard = "Caster" } }
+        local preferences = Preferences.new(saved)
+
+        assert.are.same({ tank = "Prot" }, saved.roleNames)
+        assert.are.equal("Healer", preferences:roleName("healer"))
     end)
 end)

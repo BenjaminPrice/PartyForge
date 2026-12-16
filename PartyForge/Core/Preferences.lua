@@ -62,10 +62,17 @@ function Preferences.new(saved)
             saved.whispers[kind] = nil
         end
     end
+    if type(saved.roleNames) ~= "table" then
+        saved.roleNames = {}
+    end
+    for role, text in pairs(saved.roleNames) do
+        local name = ns.RoleNames.clean(text)
+        saved.roleNames[role] = (ns.RoleNames.isRole(role) and name ~= "") and name or nil
+    end
     return setmetatable({ saved = saved, session = saved.look, listeners = {} }, Methods)
 end
 
--- fn(key) after any change; key is "look", "scale", "sources", "rememberPeers" or "whispers".
+-- fn(key) after any change; key is "look", "scale", "sources", "rememberPeers", "whispers" or "roleNames".
 function Methods:subscribe(fn)
     self.listeners[#self.listeners + 1] = fn
 end
@@ -162,6 +169,26 @@ function Methods:setWhisperTemplate(kind, text)
     return true
 end
 
+-- The player's word for a role (RoleNames.ROLES), or the default.
+function Methods:roleName(role)
+    return self.saved.roleNames[role] or ns.RoleNames.default(role)
+end
+
+-- An empty name or the default keeps the default.
+function Methods:setRoleName(role, text)
+    if not ns.RoleNames.isRole(role) then
+        return false
+    end
+    local name = ns.RoleNames.clean(text)
+    local custom = (name ~= "" and name ~= ns.RoleNames.default(role)) and name or nil
+    if custom == self.saved.roleNames[role] then
+        return false
+    end
+    self.saved.roleNames[role] = custom
+    self:changed("roleNames")
+    return true
+end
+
 -- Puts every setting back to its default; true when the look changed.
 function Methods:restoreDefaults()
     local lookChanged = self:setLook(Preferences.DEFAULT_LOOK)
@@ -172,6 +199,9 @@ function Methods:restoreDefaults()
     self:setRememberPeers(true)
     for _, kind in ipairs(ns.WhisperTemplate.KINDS) do
         self:setWhisperTemplate(kind, "")
+    end
+    for _, role in ipairs(ns.RoleNames.ROLES) do
+        self:setRoleName(role, "")
     end
     return lookChanged
 end

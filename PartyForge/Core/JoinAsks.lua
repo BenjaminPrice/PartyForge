@@ -43,14 +43,14 @@ function JoinAsks.offeredRoles(mine, need)
     return both > 0 and both or mine
 end
 
-local ROLE_NAMES = { { Party.TANK, "Tank" }, { Party.HEALER, "Healer" }, { Party.DAMAGE, "Damage" } }
+local ROLE_BITS = { { Party.TANK, "tank" }, { Party.HEALER, "healer" }, { Party.DAMAGE, "damage" } }
 
--- "Tank or Healer", or nil for no roles.
+-- "Tank or Healer" in the player's role names, or nil for no roles.
 function JoinAsks.rolesText(bits)
     local names = {}
-    for _, entry in ipairs(ROLE_NAMES) do
+    for _, entry in ipairs(ROLE_BITS) do
         if hasBit(bits or 0, entry[1]) then
-            names[#names + 1] = entry[2]
+            names[#names + 1] = ns.RoleNames.name(entry[2])
         end
     end
     return #names > 0 and table.concat(names, " or ") or nil

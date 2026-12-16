@@ -28,7 +28,6 @@ local Window = {
     AGE_REFRESH_TICKS = 5,
     DEFAULT_SEARCH_CATEGORY = 2,
     MAX_OFFSET = 4000,
-    ROLE_LABELS = { tank = "Tank", healer = "Healer", damage = "Damage" },
     ROLE_ATLAS = {
         tank = "groupfinder-icon-role-large-tank",
         healer = "groupfinder-icon-role-large-heal",
@@ -51,8 +50,9 @@ local Window = {
     SECOND_BUTTON_WIDTH = 92,
     BROWSE_TAB = 1,
     LISTING_TAB = 2,
-    SETTINGS_TAB = 3,
-    TAB_LABELS = { "Browse Groups", "Create Listing", "Settings" },
+    QUEUE_TAB = 3,
+    SETTINGS_TAB = 4,
+    TAB_LABELS = { "Browse Groups", "Create Listing", "Dungeon Finder", "Settings" },
     EDIT_LISTING_LABEL = "Edit Listing",
 }
 ns.BrowserWindow = Window
@@ -77,6 +77,7 @@ Methods.__index = Methods
 --   preferences() -> Preferences|nil; looks(); knownPeerCount(); forgetPeers(); confirm(request); reload()
 --   whisperTemplate(kind) -> the wording for a whisper (WhisperTemplate)
 --   ownListing() -> OwnListing|nil; joinAsks() -> JoinAsks|nil
+--   queue() -> { join(ids, roles), leave(), status(), matcher() } (the Dungeon Finder queue)
 function Window.new(deps)
     return setmetatable({ deps = deps, rows = {}, ticks = 0, revision = -1, tab = Window.BROWSE_TAB }, Methods)
 end
@@ -287,7 +288,7 @@ function Methods:buildFilters()
             self:filtersChanged()
         end)
         for _, role in ipairs(Model.ROLES) do
-            root:CreateRadio(Window.ROLE_LABELS[role], function(value)
+            root:CreateRadio(ns.RoleNames.name(role), function(value)
                 return state.role == value
             end, function(value)
                 state.role = value
@@ -510,7 +511,7 @@ function Methods:showDetails(card)
     if not row.roleCounts and #row.roles > 0 then
         local names = {}
         for index, role in ipairs(row.roles) do
-            names[index] = roleIcon(role, 14) .. " " .. Window.ROLE_LABELS[role]
+            names[index] = roleIcon(role, 14) .. " " .. ns.RoleNames.name(role)
         end
         local label = row.section == "player" and "Queued as:" or "Needs:"
         GameTooltip:AddLine(Window.GOLD .. label .. "|r " .. table.concat(names, ", "), 1, 1, 1, true)
@@ -809,6 +810,7 @@ function Methods:arrange()
     self:arrangeTopRow()
     self.listing:arrange(pad, Window.PAGE_TOP, pad + 16, Window.LIST_BOTTOM)
     self.settings:arrange(pad, Window.PAGE_TOP, pad, Window.LIST_BOTTOM)
+    self.queue:arrange(pad, Window.PAGE_TOP, pad, Window.LIST_BOTTOM)
     self.scrollBox:ClearAllPoints()
     self.scrollBox:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -Window.LIST_TOP)
     self.scrollBox:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(pad + 16), Window.LIST_BOTTOM)
@@ -847,10 +849,12 @@ function Methods:build()
     self.browsePage:SetAllPoints(frame)
     self.listing = ns.ListingPanel.new(self)
     self.settings = ns.SettingsPanel.new(self)
+    self.queue = ns.QueuePanel.new(self)
     self:buildFilters()
     self:buildList()
     self.listing:build()
     self.settings:build()
+    self.queue:build()
     self:buildStatus()
     self:buildTabs()
     self:restorePlacement()
@@ -901,6 +905,9 @@ function Methods:tick()
         self:refresh()
     else
         self:refreshSearchButton()
+        if self.tab == Window.QUEUE_TAB then
+            self.queue:refresh(true)
+        end
     end
 end
 
@@ -912,7 +919,7 @@ end
 function Methods:refreshFilters()
     local state, catalog = self.state, self.deps.catalog()
     self.activityDropdown:OverrideText(Model.activityLabel(state, catalog))
-    self.roleDropdown:OverrideText(state.role and Window.ROLE_LABELS[state.role] or "Any role")
+    self.roleDropdown:OverrideText(state.role and ns.RoleNames.name(state.role) or "Any role")
     local shown = 0
     for _, origin in ipairs(Model.ORIGINS) do
         if state.origins[origin] then
@@ -949,6 +956,7 @@ function Methods:refresh()
     self.browsePage:SetShown(self.tab == Window.BROWSE_TAB)
     self.listing:refresh(self.tab == Window.LISTING_TAB)
     self.settings:refresh(self.tab == Window.SETTINGS_TAB)
+    self.queue:refresh(self.tab == Window.QUEUE_TAB)
     self:refreshTabs()
     self.emptyText:SetText(empty or "")
     self.emptyText:SetShown(empty ~= nil)
@@ -968,6 +976,14 @@ end
 
 function Methods:isShown()
     return self.frame ~= nil and self.frame:IsShown()
+end
+
+function Methods:showQueue()
+    if not self.frame then
+        self:build()
+    end
+    self.frame:Show()
+    self:selectTab(Window.QUEUE_TAB)
 end
 
 function Methods:showSettings()

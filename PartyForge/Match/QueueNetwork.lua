@@ -25,7 +25,7 @@ Methods.__index = Methods
 --   peers(max) -> PartyForge users' names, most recently heard first
 --   groupDistribution() -> "PARTY"|"RAID"|nil; inGuild() -> boolean
 --   isMe(name); short(name); relayOn() -> whether passing others' entries on is allowed
---   catalog() for the match preview
+--   catalog() for the match preview; forming(data, sender) takes the messages that form a group
 function QueueNetwork.new(deps)
     return setmetatable({
         deps = deps,
@@ -167,7 +167,11 @@ function Methods:receive(message, sender)
         return
     end
     self.stats.received = self.stats.received + 1
-    self:accept(entry, sender)
+    if entry.kind == "announce" or entry.kind == "withdraw" then
+        self:accept(entry, sender)
+    else
+        self.deps.forming(entry, sender)
+    end
 end
 
 function Methods:tick()

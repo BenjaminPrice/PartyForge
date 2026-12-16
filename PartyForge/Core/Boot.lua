@@ -4,6 +4,7 @@ local Boot = {
     SCHEMA = 1,
     PUMP_INTERVAL = 0.25,
     TICK_INTERVAL = 5,
+    MATCH_INTERVAL = 1,
     NEARBY_INTERVAL = 2,
     GREET_DELAY = 10,
     FRIENDS_DELAY = 20,
@@ -33,12 +34,14 @@ local finderListing
 local ownListing
 local joinAsks
 local queueNetwork
+local matcher
 local active = {}
 local started = false
 local onStart = {}
 local shardSeenInChat
 local tokenCounter = 0
 local failures = { count = 0 }
+local queueListeners = {}
 
 local function readable(...)
     for index = 1, select("#", ...) do
@@ -184,6 +187,9 @@ local applyPreferences
 
 local function start()
     preferences = ns.Preferences.new(savedSection("settings"))
+    ns.RoleNames.use(function(role)
+        return preferences:roleName(role)
+    end)
     guarded(rebuildCatalog)
     local me = Player.unitName(reader, "player")
     local function isMe(name)
@@ -379,6 +385,7 @@ local function start()
         end,
         short = Player.short,
     })
+    local queueSends = ns.SendQueue.new({ clock = clock, send = queueWhisper })
     queueNetwork = ns.QueueNetwork.new({
         clock = clock,
         session = ns.QueueSession.new({
@@ -390,7 +397,7 @@ local function start()
         board = ns.QueueBoard.new({ clock = clock }),
         budget = ns.InboundBudget.new({ clock = clock }),
         whisper = function(name, message)
-            queue:enqueue(name, message, ns.SendQueue.PRIORITY, queueWhisper)
+            queueSends:enqueue(name, message, ns.SendQueue.SLOW)
         end,
         broadcast = function(message, distribution)
             sendAddon(ns.QueueCodec.PREFIX, message, distribution)
@@ -418,6 +425,46 @@ local function start()
         catalog = function()
             return catalog
         end,
+        forming = function(data, sender)
+            matcher:receive(data, sender)
+        end,
+    })
+    matcher = ns.QueueMatcher.new({
+        clock = clock,
+        random = math.random,
+        newMatch = function()
+            return string.format("%04x%04x", math.random(0, 0xffff), math.random(0, 0xffff))
+        end,
+        me = function()
+            return me
+        end,
+        short = Player.short,
+        session = queueNetwork.deps.session,
+        board = queueNetwork.deps.board,
+        catalog = function()
+            return catalog
+        end,
+        whisper = function(name, message)
+            queueSends:enqueue(name, message, ns.SendQueue.PRIORITY)
+        end,
+        leaveQueue = function()
+            queueNetwork:leave()
+        end,
+        invite = function(name)
+            reader:call("C_PartyInfo", "InviteUnit", name)
+        end,
+        partyNames = function()
+            local names = {}
+            for index = 1, ns.Party.MAX_SIZE - 1 do
+                names[#names + 1] = Player.unitName(reader, "party" .. index)
+            end
+            return names
+        end,
+        changed = function()
+            for _, listener in ipairs(queueListeners) do
+                guarded(listener)
+            end
+        end,
     })
     for _, source in ipairs(ns.Preferences.SOURCES) do
         active[source] = isOn(source)
@@ -428,6 +475,7 @@ local function start()
     addSystemFilter()
     C_Timer.NewTicker(Boot.PUMP_INTERVAL, function()
         guarded(queue.pump, queue)
+        guarded(queueSends.pump, queueSends)
     end)
     C_Timer.NewTicker(Boot.TICK_INTERVAL, function()
         guarded(node.tick, node)
@@ -437,6 +485,9 @@ local function start()
         guarded(chat.expire, chat)
         guarded(relays.expire, relays)
         guarded(queueNetwork.tick, queueNetwork)
+    end)
+    C_Timer.NewTicker(Boot.MATCH_INTERVAL, function()
+        guarded(matcher.tick, matcher)
     end)
     C_Timer.NewTicker(Boot.NEARBY_INTERVAL, function()
         guarded(node.nearbyTick, node)
@@ -542,8 +593,9 @@ end
 
 function handlers.GROUP_ROSTER_UPDATE()
     if ns.Party.read(reader).size > 1 and queueNetwork:isQueued() then
-        guarded(queueNetwork.leave, queueNetwork)
+        Boot.leaveQueue()
     end
+    guarded(matcher.partyChanged, matcher)
     guarded(node.greetGroup, node)
     partyChanged()
     refreshShardSoon()
@@ -797,11 +849,32 @@ function Boot.ping(name)
     return node:ping(name)
 end
 
-local ROLE_BITS = { { "tank", ns.Party.TANK }, { "healer", ns.Party.HEALER }, { "dps", ns.Party.DAMAGE } }
+local ROLE_BITS = { { "tank", ns.Party.TANK }, { "healer", ns.Party.HEALER }, { "damage", ns.Party.DAMAGE } }
+local QUEUE_ROLES = { tank = "tank", healer = "healer", damage = "dps" }
 
--- Joins the queue alone for the given activities, as the roles the player would fill.
--- Returns true, or false and a reason.
-function Boot.joinQueue(activities)
+-- The queue's roles from a { tank, healer, damage } choice the player's class can play, or from the
+-- roles the player would fill when no choice is given.
+local function queueRoles(chosen)
+    local roles, any = {}, false
+    local bits = chosen == nil and Boot.myRoles() or 0
+    for _, pair in ipairs(ROLE_BITS) do
+        local role = pair[1]
+        local wanted
+        if chosen then
+            wanted = chosen[role] == true and ownListing:canPlay(role)
+        else
+            wanted = bits % (pair[2] * 2) >= pair[2]
+        end
+        if wanted then
+            roles[QUEUE_ROLES[role]], any = true, true
+        end
+    end
+    return any and roles or nil
+end
+
+-- Joins (or changes) the queue alone for the given activities, as the chosen roles ({ tank, healer,
+-- damage }) or, without a choice, the roles the player would fill. Returns true, or false and a reason.
+function Boot.joinQueue(activities, chosen)
     if not queueNetwork then
         return false, "not started"
     end
@@ -812,20 +885,13 @@ function Boot.joinQueue(activities)
         return false, "no activities"
     end
     for _, id in ipairs(activities) do
-        local activity = catalog:matchable(id) and catalog:get(id)
-        if not (activity and ns.Composer.SLOTS[activity.size]) then
+        if not ns.Composer.queueable(catalog, id) then
             return false, "not a five-player dungeon: " .. tostring(id)
         end
     end
-    local bits, roles, any = Boot.myRoles(), {}, false
-    for _, pair in ipairs(ROLE_BITS) do
-        if bits % (pair[2] * 2) >= pair[2] then
-            roles[pair[1]] = true
-            any = true
-        end
-    end
+    local roles = queueRoles(chosen)
     local me = Player.unitName(reader, "player")
-    if not any or not me then
+    if not roles or not me then
         return false, "no roles"
     end
     local members = { { name = me, roles = roles } }
@@ -843,8 +909,19 @@ end
 
 function Boot.leaveQueue()
     if queueNetwork then
+        guarded(matcher.queueLeft, matcher)
         guarded(queueNetwork.leave, queueNetwork)
     end
+end
+
+-- The group being formed for the player, for the screens; nil when there is none or before login.
+function Boot.queueMatcher()
+    return matcher
+end
+
+-- listener() runs whenever the queue or a group being formed changes.
+function Boot.onQueueChange(listener)
+    queueListeners[#queueListeners + 1] = listener
 end
 
 -- Snapshot copy of the queue (own entry, entries heard, counts, channel, match preview); nil before login.

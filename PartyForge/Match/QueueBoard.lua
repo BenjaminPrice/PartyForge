@@ -121,6 +121,7 @@ function Methods:list()
     for owner, entry in pairs(self.entries) do
         out[#out + 1] = {
             id = owner,
+            session = entry.session,
             since = entry.since,
             activities = copyList(entry.activities),
             members = copyMembers(entry.members),

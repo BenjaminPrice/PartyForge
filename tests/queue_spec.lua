@@ -224,3 +224,345 @@ describe("Queue network", function()
         assert.are.same({ ["not owner"] = 1, malformed = 1, own = 1 }, status.stats.dropped)
     end)
 end)
+
+describe("Forming a queued group", function()
+    local ORDER = {
+        { "Ta", "Nk", ROLES.tank },
+        { "He", "Al", ROLES.healer },
+        { "Da", "One", ROLES.dps },
+        { "Da", "Two", ROLES.dps },
+        { "Da", "Three", ROLES.dps },
+    }
+
+    local function five(world, extra)
+        local clients = {}
+        for index, spec in ipairs(extra or ORDER) do
+            local invited = {}
+            local client = player(world, spec[1], spec[2], {
+                classRoles = spec[3],
+                globals = {
+                    C_PartyInfo = {
+                        InviteUnit = function(name)
+                            invited[#invited + 1] = name
+                        end,
+                    },
+                },
+            })
+            client.invited = invited
+            clients[index] = client
+        end
+        world.loginAll()
+        for _, client in ipairs(clients) do
+            client.api().Queue.join({ DEADMINES })
+            world.advance(1)
+        end
+        world.advance(2)
+        return clients
+    end
+
+    local function view(client)
+        return client.ns.Boot.queueMatcher():view()
+    end
+
+    local function matcher(client)
+        return client.ns.Boot.queueMatcher()
+    end
+
+    local function phases(clients)
+        local out = {}
+        for index, client in ipairs(clients) do
+            local shown = view(client)
+            out[index] = shown and shown.phase or "none"
+        end
+        return out
+    end
+
+    local function joinParty(leader, members)
+        for _, client in ipairs(members) do
+            local units, party = {}, {}
+            for _, other in ipairs(members) do
+                if other ~= client then
+                    local first, surname = other.fullName:match("^(%S+) (%S+)$")
+                    units["party" .. (#party + 1)] = { first = first, surname = surname }
+                    party[#party + 1] = { name = other.fullName }
+                end
+            end
+            if client ~= leader then
+                local first, surname = leader.fullName:match("^(%S+) (%S+)$")
+                units["party" .. (#party + 1)] = { first = first, surname = surname }
+                party[#party + 1] = { name = leader.fullName }
+            end
+            client.options.units, client.options.party, client.options.groupSize = units, party, 5
+        end
+        for _, client in ipairs(members) do
+            client.fire("GROUP_ROSTER_UPDATE")
+        end
+    end
+
+    it("prompts all five, and the longest-waiting player invites once everyone joins", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+
+        assert.are.same({ "prompt", "prompt", "prompt", "prompt", "prompt" }, phases(clients))
+        local prompt = view(clients[2])
+        assert.are.equal(DEADMINES, prompt.activity)
+        assert.are.equal("healer", prompt.role)
+        assert.are.equal(5, #prompt.roster)
+        assert.is_true(matcher(clients[2]):takeAlert())
+        assert.is_false(matcher(clients[2]):takeAlert())
+
+        for index = 5, 2, -1 do
+            matcher(clients[index]):respond(true)
+            world.advance(1)
+        end
+        world.advance(3)
+        assert.are.equal("joined", view(clients[3]).roster[2].state)
+        assert.are.equal("waiting", view(clients[3]).roster[1].state)
+        assert.are.same({ "prompt", "joined", "joined", "joined", "joined" }, phases(clients))
+
+        matcher(clients[1]):respond(true)
+        world.advance(5)
+
+        assert.are.same({ "forming", "forming", "forming", "forming", "forming" }, phases(clients))
+        assert.is_true(view(clients[1]).isLeader)
+        assert.are.equal("Ta Nk", view(clients[4]).leader)
+        assert.is_false(view(clients[4]).isLeader)
+        for _, client in ipairs(clients) do
+            assert.is_false(client.api().Queue.status().queued)
+        end
+
+        matcher(clients[4]):inviteAll()
+        assert.are.same({}, clients[4].invited)
+        matcher(clients[1]):inviteAll()
+        assert.are.same({ "He Al", "Da One", "Da Two", "Da Three" }, clients[1].invited)
+
+        joinParty(clients[1], { clients[1], clients[2], clients[3] })
+        assert.are.same({ "Da Two", "Da Three" }, view(clients[1]).missing)
+        joinParty(clients[1], clients)
+        assert.are.same({ "complete", "complete", "complete", "complete", "complete" }, phases(clients))
+        matcher(clients[1]):dismiss()
+        assert.is_nil(view(clients[1]))
+    end)
+
+    it("replaces a player who declines and takes them out of the queue", function()
+        local world = GameWorld.new()
+        local order = {}
+        for index, spec in ipairs(ORDER) do
+            order[index] = spec
+        end
+        order[6] = { "Sp", "Are", ROLES.dps }
+        local clients = five(world, order)
+
+        assert.are.equal("none", phases(clients)[6])
+        matcher(clients[3]):respond(false)
+        world.advance(3)
+
+        assert.is_false(clients[3].api().Queue.status().queued)
+        assert.is_nil(view(clients[3]))
+        assert.are.equal("prompt", phases(clients)[6])
+        local roster = view(clients[1]).roster
+        assert.are.same({ "Sp Are", "waiting" }, { roster[3].name, roster[3].state })
+        for _, index in ipairs({ 1, 2, 4, 5, 6 }) do
+            matcher(clients[index]):respond(true)
+            world.advance(1)
+        end
+        world.advance(5)
+        assert.are.equal("forming", view(clients[6]).phase)
+        assert.are.equal("Ta Nk", view(clients[6]).leader)
+    end)
+
+    it("takes a player who doesn't answer out of the queue and gives up after the refill limit", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+        for index = 1, 4 do
+            matcher(clients[index]):respond(true)
+        end
+
+        world.advance(61)
+
+        assert.is_nil(view(clients[5]))
+        assert.is_false(clients[5].api().Queue.status().queued)
+        assert.are.equal("vacant", view(clients[1]).roster[5].state)
+        world.advance(65)
+        for index = 1, 4 do
+            assert.is_nil(view(clients[index]), tostring(index))
+            assert.is_true(clients[index].api().Queue.status().queued, tostring(index))
+        end
+    end)
+
+    it("ends the group when its builder declines, keeping the others queued", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+        matcher(clients[2]):respond(true)
+
+        matcher(clients[1]):respond(false)
+        world.advance(5)
+
+        assert.are.same({ "none", "none", "none", "none", "none" }, phases(clients))
+        assert.is_false(clients[1].api().Queue.status().queued)
+        assert.is_true(clients[2].api().Queue.status().queued)
+    end)
+
+    it("lets go of a player who leaves the queue while asked", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+
+        clients[4].api().Queue.leave()
+        world.advance(2)
+
+        assert.is_nil(view(clients[4]))
+        assert.are.equal("vacant", view(clients[1]).roster[4].state)
+    end)
+    local function whispersTo(world, from, to, kind)
+        local out = {}
+        for _, entry in ipairs(world.sentBy(from, "WHISPER")) do
+            if entry.to == to and entry.message:sub(1, #kind) == kind then
+                out[#out + 1] = entry.message
+            end
+        end
+        return out
+    end
+
+    local function fromOutside(client, sender, message)
+        client.fire("CHAT_MSG_ADDON", "PartyForgeQ", message, "WHISPER", sender)
+    end
+
+    it("is built only by the longest-waiting player", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+
+        assert.are.equal(1, #whispersTo(world, "Ta Nk", "Da Three", "R1;"))
+        for index = 2, 5 do
+            for _, entry in ipairs(world.sentBy(clients[index].fullName, "WHISPER")) do
+                assert.is_nil(entry.message:match("^R1;"), entry.message)
+            end
+        end
+    end)
+
+    it("leaves building to a player who has waited longer", function()
+        local world = GameWorld.new()
+        local ji = player(world, "Ji", "Unit")
+        world.loginAll()
+        ji.api().Queue.join({ DEADMINES })
+        world.advance(30)
+        fromOutside(ji, "Gh Ost", "Q1;0;c1;1;900;799;Gh Ost:t")
+        fromOutside(ji, "Hh Two", "Q1;0;c2;1;5;799;Hh Two:h")
+        fromOutside(ji, "Dd One", "Q1;0;c3;1;5;799;Dd One:d")
+        fromOutside(ji, "Dd Two", "Q1;0;c4;1;5;799;Dd Two:d")
+        world.advance(3)
+
+        assert.are.equal(4, #ji.api().Queue.status().entries)
+        assert.is_nil(view(ji))
+        for _, entry in ipairs(world.sentBy("Ji Unit", "WHISPER")) do
+            assert.is_nil(entry.message:match("^R1;"), entry.message)
+        end
+    end)
+
+    it("answers a hold for an old queue session gone, and one for a second group busy", function()
+        local world = GameWorld.new()
+        local ji = player(world, "Ji", "Unit")
+        world.loginAll()
+        ji.api().Queue.join({ DEADMINES })
+        local session = ji.api().Queue.status().session
+
+        fromOutside(ji, "Gh Ost", "R1;a1;ffff;1;799;d")
+        fromOutside(ji, "Gh Ost", "R1;a2;" .. session .. ";1;799;d")
+        fromOutside(ji, "Mo Re", "R1;a3;" .. session .. ";1;799;d")
+        world.advance(2)
+
+        assert.are.same({ "R2;a1;gone", "R2;a2;ok" }, whispersTo(world, "Ji Unit", "Gh Ost", "R2;"))
+        assert.are.same({ "R2;a3;busy" }, whispersTo(world, "Ji Unit", "Mo Re", "R2;"))
+    end)
+
+    it("gives up on a group whose builder goes quiet after the player joins", function()
+        local world = GameWorld.new()
+        local ji = player(world, "Ji", "Unit")
+        world.loginAll()
+        ji.api().Queue.join({ DEADMINES })
+        local session = ji.api().Queue.status().session
+        fromOutside(ji, "Gh Ost", "R1;a1;" .. session .. ";1;799;d")
+        fromOutside(ji, "Gh Ost", "G1;a1;799;Gh Ost:t:a,Ji Unit:d:w")
+        matcher(ji):respond(true)
+
+        world.advance(140)
+        assert.are.equal("joined", view(ji).phase)
+        world.advance(15)
+        assert.is_nil(view(ji))
+        assert.is_true(ji.api().Queue.status().queued)
+    end)
+
+    it("keeps a forming group when a late release arrives", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+        for index = 1, 5 do
+            matcher(clients[index]):respond(true)
+        end
+        world.advance(5)
+        local match = matcher(clients[2]).part.match
+
+        fromOutside(clients[2], "Ta Nk", "Z1;" .. match)
+
+        assert.are.equal("forming", view(clients[2]).phase)
+    end)
+
+    it("frees the slot of a player who joined and then leaves the queue", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+        matcher(clients[3]):respond(true)
+        world.advance(4)
+        assert.are.equal("joined", view(clients[1]).roster[3].state)
+
+        clients[3].api().Queue.leave()
+        world.advance(2)
+
+        assert.are.equal("vacant", view(clients[1]).roster[3].state)
+    end)
+
+    it("doesn't send a release to a player who declined", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+        matcher(clients[3]):respond(false)
+        world.advance(2)
+
+        matcher(clients[1]):respond(false)
+        world.advance(2)
+
+        assert.are.same({}, whispersTo(world, "Ta Nk", "Da One", "Z1;"))
+        assert.are.equal(1, #whispersTo(world, "Ta Nk", "Da Two", "Z1;"))
+    end)
+
+    it("offers a vacant slot to each solo player once", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+        fromOutside(clients[1], "Pa Ir", "Q1;0;ce;1;1000;799;Pa Ir:d,Ot Her:d")
+        fromOutside(clients[1], "Gh Ost", "Q1;0;cd;1;900;799;Gh Ost:d")
+
+        matcher(clients[3]):respond(false)
+        world.advance(40)
+
+        assert.are.equal(1, #whispersTo(world, "Ta Nk", "Gh Ost", "R1;"))
+        assert.are.same({}, whispersTo(world, "Ta Nk", "Pa Ir", "R1;"))
+    end)
+
+    it("finds a replacement for a player whose prompt was never answered", function()
+        local world = GameWorld.new()
+        local clients = five(world)
+        world.external["Gh Ost"] = function(message)
+            local match = message:match("^R1;(%x+);")
+            if match then
+                fromOutside(clients[1], "Gh Ost", "R2;" .. match .. ";ok")
+            end
+        end
+        fromOutside(clients[1], "Gh Ost", "Q1;0;cd;1;900;799;Gh Ost:d")
+        for _, index in ipairs({ 1, 2, 4, 5 }) do
+            matcher(clients[index]):respond(true)
+        end
+        matcher(clients[3]):respond(false)
+        world.advance(5)
+        assert.are.same({ "Gh Ost", "waiting" }, { view(clients[1]).roster[3].name, view(clients[1]).roster[3].state })
+
+        world.advance(70)
+
+        assert.are.equal("vacant", view(clients[1]).roster[3].state)
+    end)
+end)

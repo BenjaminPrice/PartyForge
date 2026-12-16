@@ -16,6 +16,12 @@ local Composer = {
 }
 ns.Composer = Composer
 
+-- Whether the queue takes an activity: a matchable dungeon whose size has role slots.
+function Composer.queueable(catalog, activityID)
+    local activity = catalog:matchable(activityID) and catalog:get(activityID)
+    return activity ~= false and activity ~= nil and Composer.SLOTS[activity.size] ~= nil
+end
+
 local function validMember(member)
     if type(member) ~= "table" or type(member.name) ~= "string" or member.name == "" then
         return false
