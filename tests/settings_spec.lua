@@ -174,7 +174,7 @@ describe("Settings tab", function()
 
         assert.are.equal(1, closed)
         assert.is_true(window(ji):IsShown())
-        assert.are.equal(3, window(ji).selectedTab)
+        assert.are.equal(4, window(ji).selectedTab)
         assert.are.equal(0, ji.api().OpenGroup.status().failures.count)
     end)
 
@@ -194,11 +194,12 @@ describe("Settings tab", function()
         }) do
             open()
             assert.is_true(window(ji):IsShown())
-            assert.are.equal(3, window(ji).selectedTab)
+            assert.are.equal(4, window(ji).selectedTab)
             window(ji):Hide()
         end
         openSettings(ji)
-        assert.are.equal("Settings", ji.globals.PartyForgeBrowserFrameTab3:GetText())
+        assert.are.equal("Dungeon Finder", ji.globals.PartyForgeBrowserFrameTab3:GetText())
+        assert.are.equal("Settings", ji.globals.PartyForgeBrowserFrameTab4:GetText())
 
         local gear
         for _, widget in ipairs(ji.ui.created) do
@@ -209,7 +210,7 @@ describe("Settings tab", function()
         gear:Click()
         assert.are.equal(1, window(ji).selectedTab)
         gear:Click()
-        assert.are.equal(3, window(ji).selectedTab)
+        assert.are.equal(4, window(ji).selectedTab)
         gear:fire("OnEnter")
         assert.are.equal(window(ji), gear.parent)
         assert.are.equal(510, gear:GetFrameLevel())
@@ -478,6 +479,7 @@ describe("Settings tab", function()
                     sources = { native = false, opengroup = false, chat = false, relay = false },
                     rememberPeers = false,
                     whispers = { ask = "Hey {leader}" },
+                    roleNames = { damage = "DPS", tank = "Meat" },
                 },
             },
         }))
@@ -498,6 +500,7 @@ describe("Settings tab", function()
             sources = { native = true, opengroup = true, chat = true, relay = true },
             rememberPeers = true,
             whispers = {},
+            roleNames = {},
         }, ji.db().settings)
         assert.is_true(ji.api().OpenGroup.status().enabled)
         assert.are.equal("Reload the interface to use the new PartyForge look?", ji.settings.popups[2].text)
@@ -613,5 +616,104 @@ describe("Browser window with settings", function()
         set(ji, "Group posts in public chat", false)
         set(ji, "Group Finder results", false)
         assert.are.equal("Group Finder off · OpenGroup off · Chat off · Other shards off", statusText(ji))
+    end)
+
+    describe("role names", function()
+        local function roleMenus(client)
+            openSettings(client)
+            local menus = {}
+            for _, dropdown in ipairs(client.ui.all("WowStyle1DropdownTemplate")) do
+                local menu = FakeUI.menu(dropdown)
+                local first = menu.entries[1] and menu.entries[1].text
+                if first == "Tank" or first == "Healer" or first == "Damage" then
+                    menus[first] = { menu = menu, dropdown = dropdown }
+                end
+            end
+            return menus
+        end
+
+        local function customBox(client, dropdown)
+            for _, box in ipairs(client.ui.all("InputBoxTemplate")) do
+                local point = box.points[1]
+                if box.maxLetters == client.ns.RoleNames.MAX_LETTERS and point and point[2] == dropdown then
+                    return box
+                end
+            end
+        end
+
+        local function entry(menu, text)
+            for _, item in ipairs(menu.entries) do
+                if item.text == text then
+                    return item
+                end
+            end
+        end
+
+        it("offers the usual terms and a custom name for each role", function()
+            local world = GameWorld.new()
+            local ji = world.client(player("Ji", "Unit"))
+            world.loginAll()
+
+            local menus = roleMenus(ji)
+            local texts = {}
+            for _, item in ipairs(menus.Damage.menu.entries) do
+                texts[#texts + 1] = item.text
+            end
+            assert.are.same({ "Damage", "DPS", "Damage dealer", "Custom..." }, texts)
+            assert.are.equal("Damage", menus.Damage.dropdown.text)
+            assert.is_false(customBox(ji, menus.Damage.dropdown):IsShown())
+        end)
+
+        it("uses the chosen names in the whisper preview, the role filter and the listing tab", function()
+            local world = GameWorld.new()
+            local ji = world.client(player("Ji", "Unit", {
+                classRoles = { tank = false, healer = true, damage = true },
+            }))
+            world.loginAll()
+
+            local menus = roleMenus(ji)
+            FakeUI.choose(entry(menus.Healer.menu, "Heals"))
+            FakeUI.choose(entry(menus.Damage.menu, "DPS"))
+
+            assert.are.same({ healer = "Heals", damage = "DPS" }, ji.db().settings.roleNames)
+            assert.are.equal("DPS", roleMenus(ji).Damage.dropdown.text)
+            assert.truthy(previews(ji)[1]:find("(Heals or DPS)", 1, true))
+            assert.are.equal("Heals", ji.ns.RoleNames.name("healer"))
+            assert.are.equal("DPS", ji.ns.RoleNames.name("dps"))
+        end)
+
+        it("takes a custom name typed into its box and restores the default", function()
+            local world = GameWorld.new()
+            local ji = world.client(player("Ji", "Unit"))
+            world.loginAll()
+
+            local menus = roleMenus(ji)
+            FakeUI.choose(entry(menus.Tank.menu, "Custom..."))
+            local box = customBox(ji, menus.Tank.dropdown)
+            assert.is_true(box:IsShown())
+            assert.are.equal("Tank", box:GetText())
+            box:SetText("  Meat|cffff0000 Shield  ")
+
+            assert.are.equal("Meatcffff0000 Shield", ji.db().settings.roleNames.tank)
+            assert.are.equal("Custom...", roleMenus(ji).Tank.dropdown.text)
+            box:SetText("")
+            assert.is_nil(ji.db().settings.roleNames.tank)
+            FakeUI.choose(entry(menus.Tank.menu, "Prot"))
+            assert.is_false(box:IsShown())
+            assert.are.equal("Prot", ji.db().settings.roleNames.tank)
+        end)
+
+        it("shows a saved name that isn't one of the usual terms as custom", function()
+            local world = GameWorld.new()
+            local ji = world.client(player("Ji", "Unit", {
+                savedVariables = { schema = 1, settings = { roleNames = { damage = "Pew pew", bogus = "x" } } },
+            }))
+            world.loginAll()
+
+            local menus = roleMenus(ji)
+            assert.are.equal("Custom...", menus.Damage.dropdown.text)
+            assert.are.equal("Pew pew", customBox(ji, menus.Damage.dropdown):GetText())
+            assert.is_nil(ji.db().settings.roleNames.bogus)
+        end)
     end)
 end)

@@ -1,7 +1,7 @@
 local _, ns = ...
 
--- The browser's Settings tab. Appearance, sources and privacy on the left; the whisper messages, each
--- with a preview in the player's own details, on the right. Every change is saved at once through
+-- The browser's Settings tab. Appearance, sources and privacy on the left; role names and the whisper
+-- messages, each with a preview in the player's own details, on the right. Every change is saved at once through
 -- Preferences; Restore defaults puts everything back.
 local Panel = {
     LEFT_WIDTH = 380,
@@ -19,6 +19,10 @@ local Panel = {
     SCALE_PERCENT_MAX = 130,
     SCALE_PERCENT_STEP = 5,
     WHISPER_STEP = 92,
+    ROLE_NAME_WIDTH = 150,
+    CUSTOM_WIDTH = 130,
+    CUSTOM = "Custom...",
+    ROLE_TITLES = { tank = "Tank role", healer = "Healer role", damage = "Damage role" },
     EXAMPLE = { activity = "Blackrock Depths", leader = "Bo" },
     SOURCE_LABELS = {
         native = "Group Finder results",
@@ -49,7 +53,10 @@ Methods.__index = Methods
 -- looks() -> look ids that can be chosen now, player(), knownPeerCount(), forgetPeers(),
 -- confirm({ text, acceptText, cancelText, onAccept }), reload(), skin
 function Panel.new(window)
-    return setmetatable({ window = window, deps = window.deps, checks = {}, whispers = {} }, Methods)
+    return setmetatable(
+        { window = window, deps = window.deps, checks = {}, whispers = {}, roleNames = {}, customRoles = {} },
+        Methods
+    )
 end
 
 -- Example values for a whisper's preview: the player's details and a sample group.
@@ -256,6 +263,78 @@ function Methods:confirmForget()
     })
 end
 
+function Methods:roleNameMenu(root, role)
+    local function isChosen(name)
+        return not self.customRoles[role] and self:preferences():roleName(role) == name
+    end
+    for _, name in ipairs(ns.RoleNames.PRESETS[role]) do
+        root:CreateRadio(name, isChosen, function(chosen)
+            self.customRoles[role] = nil
+            self:preferences():setRoleName(role, chosen)
+            self:refreshRoleNames()
+        end, name)
+    end
+    root:CreateRadio(Panel.CUSTOM, function()
+        return self:isCustom(role)
+    end, function()
+        self.customRoles[role] = true
+        local box = self.roleNames[role].box
+        box:SetText(self:preferences():roleName(role))
+        self:refreshRoleNames()
+        box:SetFocus()
+    end)
+end
+
+-- Custom while the player chose it or their saved name is none of the usual terms.
+function Methods:isCustom(role)
+    return self.customRoles[role] == true or not ns.RoleNames.isPreset(role, self:preferences():roleName(role))
+end
+
+function Methods:buildRoleName(column, role, y)
+    rowLabel(column, Panel.ROLE_TITLES[role], y)
+    local dropdown = CreateFrame("DropdownButton", nil, column, "WowStyle1DropdownTemplate")
+    dropdown:SetWidth(Panel.ROLE_NAME_WIDTH)
+    dropdown:SetPoint("TOPLEFT", column, "TOPLEFT", Panel.LABEL_WIDTH, y)
+    dropdown:SetupMenu(function(_, root)
+        self:roleNameMenu(root, role)
+    end)
+    self.deps.skin:apply("dropdown", dropdown)
+    local box = CreateFrame("EditBox", nil, column, "InputBoxTemplate")
+    box:SetSize(Panel.CUSTOM_WIDTH, 20)
+    box:SetPoint("LEFT", dropdown, "RIGHT", 14, 0)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(ns.RoleNames.MAX_LETTERS)
+    box:SetScript("OnEnterPressed", box.ClearFocus)
+    box:SetScript("OnEscapePressed", box.ClearFocus)
+    box:HookScript("OnTextChanged", function()
+        if self:isCustom(role) then
+            self:preferences():setRoleName(role, box:GetText() or "")
+        end
+    end)
+    self.deps.skin:apply("editBox", box)
+    self.roleNames[role] = { dropdown = dropdown, box = box }
+end
+
+function Methods:buildRoleNames(column, y)
+    y = header(column, "Role names", y)
+    for _, role in ipairs(ns.RoleNames.ROLES) do
+        self:buildRoleName(column, role, y)
+        y = y - Panel.ROW_STEP
+    end
+    return y - 6
+end
+
+function Methods:refreshRoleNames()
+    for role, parts in pairs(self.roleNames) do
+        local custom = self:isCustom(role)
+        parts.dropdown:OverrideText(custom and Panel.CUSTOM or self:preferences():roleName(role))
+        parts.box:SetShown(custom)
+        if not custom then
+            parts.box:ClearFocus()
+        end
+    end
+end
+
 function Methods:buildWhisper(column, kind, y)
     text(column, "GameFontHighlight", Template.NAMES[kind]):SetPoint("TOPLEFT", column, "TOPLEFT", 8, y)
     local box = CreateFrame("EditBox", nil, column, "InputBoxTemplate")
@@ -282,10 +361,14 @@ function Methods:buildWhisper(column, kind, y)
 end
 
 function Methods:whisperChanged(kind)
-    local box = self.whispers[kind].box
-    self:preferences():setWhisperTemplate(kind, box:GetText() or "")
+    self:preferences():setWhisperTemplate(kind, self.whispers[kind].box:GetText() or "")
+    self:refreshPreview(kind)
+end
+
+function Methods:refreshPreview(kind)
     local values = Panel.previewValues(kind, self.deps.player())
-    self.whispers[kind].preview:SetText("Preview: " .. Template.render(box:GetText() or "", values))
+    local wording = self.whispers[kind].box:GetText() or ""
+    self.whispers[kind].preview:SetText("Preview: " .. Template.render(wording, values))
 end
 
 function Methods:buildWhispers(column, y)
@@ -314,10 +397,22 @@ function Methods:confirmRestore()
             if self:preferences():restoreDefaults() then
                 self:offerReload()
             end
+            self.customRoles = {}
             self:refreshWhispers()
+            self:refreshRoleBoxes()
             self:refresh(true)
         end,
     })
+end
+
+-- Fills the custom role name boxes from the saved names.
+function Methods:refreshRoleBoxes()
+    for role, parts in pairs(self.roleNames) do
+        local name = self:preferences():roleName(role)
+        if parts.box:GetText() ~= name then
+            parts.box:SetText(name)
+        end
+    end
 end
 
 function Methods:build()
@@ -329,7 +424,7 @@ function Methods:build()
     local y = self:buildAppearance(self.left, 0)
     y = self:buildSources(self.left, y)
     self:buildPrivacy(self.left, y)
-    self:buildWhispers(self.right, 0)
+    self:buildWhispers(self.right, self:buildRoleNames(self.right, 0))
 end
 
 -- The tab's area within the window.
@@ -381,6 +476,12 @@ function Methods:refresh(shown)
     self.checks.remember:SetChecked(preferences:remembersPeers())
     self.knownText:SetText(string.format(Panel.KNOWN_USERS, self.deps.knownPeerCount()))
     if opening then
+        self.customRoles = {}
         self:refreshWhispers()
+        self:refreshRoleBoxes()
+    end
+    self:refreshRoleNames()
+    for kind in pairs(self.whispers) do
+        self:refreshPreview(kind)
     end
 end

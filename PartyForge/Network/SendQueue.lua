@@ -29,7 +29,8 @@ function SendQueue.new(deps)
     }, Methods)
 end
 
-function Methods:enqueue(target, message, lane)
+-- send: optional replacement for deps.send for this message (another prefix shares the same budget).
+function Methods:enqueue(target, message, lane, send)
     lane = lane or SendQueue.PRIORITY
     local items = self.lanes[lane]
     local limit = lane == SendQueue.SLOW and SendQueue.MAX_SLOW or SendQueue.MAX_PRIORITY
@@ -37,7 +38,7 @@ function Methods:enqueue(target, message, lane)
         self.stats.overflow = self.stats.overflow + 1
         return false
     end
-    items[#items + 1] = { target = target, message = message }
+    items[#items + 1] = { target = target, message = message, send = send }
     return true
 end
 
@@ -82,7 +83,7 @@ function Methods:pump()
         end
         local item = table.remove(lane, 1)
         self.tokens = self.tokens - 1
-        local result = self.deps.send(item.target, item.message)
+        local result = (item.send or self.deps.send)(item.target, item.message)
         if succeeded(result) then
             self.stats.sent = self.stats.sent + 1
         elseif THROTTLED[result] then

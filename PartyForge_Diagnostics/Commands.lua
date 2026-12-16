@@ -314,6 +314,167 @@ local function openGroupNode(argument)
     end
 end
 
+local QUEUE_SHOWN = 10
+local QUEUE_ROLES = { "tank", "healer", "dps" }
+
+local function queueRoles(roles)
+    local named = {}
+    for _, role in ipairs(QUEUE_ROLES) do
+        if roles and roles[role] then
+            named[#named + 1] = role
+        end
+    end
+    return table.concat(named, "/")
+end
+
+local function activityNames(ids)
+    local names = {}
+    for index, id in ipairs(ids or {}) do
+        names[index] = PartyForge.Catalog.name(id)
+    end
+    return table.concat(names, ", ")
+end
+
+local function describeDropped(dropped)
+    local reasons = {}
+    for reason in pairs(dropped) do
+        reasons[#reasons + 1] = reason
+    end
+    table.sort(reasons)
+    for index, reason in ipairs(reasons) do
+        reasons[index] = string.format("%d %s", dropped[reason], reason)
+    end
+    return #reasons > 0 and table.concat(reasons, ", ") or "none"
+end
+
+local function reportQueue(status)
+    if status.queued then
+        report(
+            string.format(
+                "Queue: queued for %s as %s (waited %ds, revision %d)",
+                activityNames(status.activities),
+                queueRoles(status.roles),
+                status.waited,
+                status.revision
+            )
+        )
+    else
+        report("Queue: not queued")
+    end
+    local channel = status.channel
+    report(
+        string.format(
+            "  channel %s: %s; sent %d, failed %d%s",
+            channel.name,
+            channel.index and ("joined as " .. channel.index) or "not joined",
+            channel.sent,
+            channel.failed,
+            channel.lastFailure and (" (last: " .. channel.lastFailure .. ")") or ""
+        )
+    )
+    local stats = status.stats
+    report(
+        string.format(
+            "  whispers sent %d, received %d, passed on %d; dropped: %s",
+            stats.sent,
+            stats.received,
+            stats.relayed,
+            describeDropped(stats.dropped)
+        )
+    )
+    report(string.format("  heard %d queued players", #status.entries))
+    for index = 1, math.min(QUEUE_SHOWN, #status.entries) do
+        local entry = status.entries[index]
+        local member = entry.members[1]
+        report(
+            string.format(
+                "  %s: %s; %s; waited %ds",
+                entry.id,
+                activityNames(entry.activities),
+                queueRoles(member.roles),
+                entry.waited
+            )
+        )
+    end
+    local preview = status.preview
+    if not preview then
+        report("  match preview: no complete group yet")
+        return
+    end
+    local members = {}
+    for _, name in ipairs(preview.entries) do
+        members[#members + 1] = string.format("%s (%s)", name, preview.roles[name] or "?")
+    end
+    report("  match preview: " .. PartyForge.Catalog.name(preview.activity) .. ": " .. table.concat(members, ", "))
+end
+
+-- Queued players may not be testers: the log keeps what they queued for, not their names.
+local function queueWithoutNames(status)
+    local entries = {}
+    for index, entry in ipairs(status.entries) do
+        entries[index] = {
+            activities = entry.activities,
+            roles = queueRoles(entry.members[1].roles),
+            size = #entry.members,
+            waited = entry.waited,
+        }
+    end
+    local preview = status.preview
+    return {
+        queued = status.queued,
+        activities = status.activities,
+        roles = queueRoles(status.roles),
+        waited = status.waited,
+        revision = status.revision,
+        channel = status.channel,
+        stats = status.stats,
+        entries = entries,
+        preview = preview and { activity = preview.activity, entries = #preview.entries } or nil,
+    }
+end
+
+local function queueIds(text)
+    local ids = {}
+    for word in text:gmatch("[^,]+") do
+        word = word:match("^%s*(.-)%s*$")
+        local id = tonumber(word) or PartyForge.Catalog.byAlias(word)[1]
+        if not id then
+            return nil, word
+        end
+        ids[#ids + 1] = id
+    end
+    return ids
+end
+
+local function queueCommand(argument)
+    local status = PartyForge.Queue.status()
+    if not status then
+        report("queue not started yet")
+        return
+    end
+    local action, rest = argument:match("^(%S*)%s*(.-)$")
+    action = action:lower()
+    if action == "" then
+        reportQueue(status)
+    elseif action == "join" and rest ~= "" then
+        local ids, unknown = queueIds(rest)
+        if not ids then
+            report("unknown activity: " .. unknown)
+            return
+        end
+        local ok, reason = PartyForge.Queue.join(ids)
+        report(ok and ("queued for " .. activityNames(ids)) or ("not queued: " .. tostring(reason)))
+    elseif action == "leave" then
+        PartyForge.Queue.leave()
+        report("left the queue")
+    elseif action == "log" then
+        record("queue", queueWithoutNames(status))
+        report("queue snapshot recorded")
+    else
+        report("usage: /pfdiag queue [join <dungeon or id>, ...|leave|log]")
+    end
+end
+
 local DISCOVERY_SHOWN = 10
 local ROLE_ORDER = { "tank", "healer", "damage" }
 
@@ -551,6 +712,7 @@ local commands = {
     end,
     party = openPartyPanel,
     og = openGroupNode,
+    queue = queueCommand,
     listings = discovered,
     search = searchTest,
     opengroup = function(argument)
@@ -649,7 +811,7 @@ SlashCmdList.PARTYFORGEDIAG = function(input)
     else
         report(
             "commands: catalog, chatlog on|off, inventory, listings, native on|off|snapshot, ping, party, og, "
-                .. "opengroup on|off, search [category], status, clear"
+                .. "opengroup on|off, queue, search [category], status, clear"
         )
     end
 end

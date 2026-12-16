@@ -28,6 +28,14 @@ files["PartyForge/UI/BrowserWindow.lua"] = {
     },
 }
 
+files["PartyForge/UI/QueuePanel.lua"] = {
+    read_globals = { "CreateScrollBoxListLinearView", "ScrollUtil", "CreateDataProvider", "ScrollBoxConstants" },
+}
+
+files["PartyForge/UI/ReadyDialog.lua"] = {
+    read_globals = { "UIParent", "ButtonFrameTemplate_HidePortrait" },
+}
+
 files["PartyForge/UI/SettingsPanel.lua"] = {
     read_globals = { "MinimalSliderWithSteppersMixin" },
 }

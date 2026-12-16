@@ -1,6 +1,6 @@
 # PartyForge
 
-A Dungeon Finder and Party Finder addon for WoW Forever. It is in early development; so far it has a window for browsing groups and players looking for groups, and for posting your own listing.
+A Dungeon Finder and Party Finder addon for WoW Forever. It is in early development; so far it has a window for browsing groups and players looking for groups, for posting your own listing, and a Dungeon Finder queue between PartyForge users.
 
 ## OpenGroup network
 
@@ -66,6 +66,14 @@ While your group is listed, players who ask to join appear at the top of the lis
 
 Your OpenGroup listing is withdrawn by itself when it no longer fits: you join a group after listing on your own, or your group's leader changes, the group fills or breaks up. The game's Group Finder listing follows the game's own rules. Posting is off in combat, while OpenGroup itself is installed (it lists you instead) and while the OpenGroup network is turned off in settings; turning the network off drops your listing, which OpenGroup users then forget within 5 minutes.
 
+## Dungeon Finder
+
+The **Dungeon Finder** tab queues you, on your own, for five-player dungeons with other PartyForge users. Choose the roles you play (roles your class can't play are greyed out) and the dungeons, listed for your level or all of them, and click **Join Queue**. While queued the tab shows what you queued for, as what, how long you have waited and how many PartyForge players it has heard in the queue for each role, with **Leave Queue**. There is no wait estimate: PartyForge only knows the players it hears. Your choice is kept for next time. Joining a party takes you out of the queue.
+
+Queued players tell each other, on the `PartyForgeQ` addon prefix, through whispers to known PartyForge users, the guild, the party and a hidden channel (`PartyForgeQueue`, joined only while you are queued and kept out of your chat windows). Each player is announced again every minute and forgotten 150 seconds after last heard. Users who have the OpenGroup network on pass each queue entry on once, to a few other PartyForge users. There is no server: a player's client sees only the players it hears.
+
+When a tank, a healer and three damage players are queued for the same dungeon, the one who has waited longest puts the group together. Everyone gets a ready window in the middle of the screen, with the ready check sound and the game's taskbar icon flashing: the dungeon, your role, the five players and whether each has joined, and 60 seconds to click **Join** or **Decline**. The window stays up through combat and only your click answers it. Declining, or letting the time run out, takes you out of the queue. Players who joined keep their place while the empty slot is offered to the next player in the queue, for up to two minutes. Nobody is invited until all five have joined; then the player who waited longest leads, and clicks **Invite 4 players** to send the game's normal invites. Everyone else is told who will invite them, and the window says when the party is complete.
+
 ## Settings
 
 PartyForge's settings are on the **Settings** tab of its window, opened by the tab, the gear button or `/pf settings`. Options > AddOns > PartyForge has a button that leads there. Changes are saved straight away; **Restore defaults** puts every setting back.
@@ -74,6 +82,7 @@ PartyForge's settings are on the **Settings** tab of its window, opened by the t
 - **Window scale** (70–130%; applied when you let go of the slider) and **Reset position** for the window's position and size.
 - **Sources:** Group Finder results, the OpenGroup network, group posts in public chat, and groups from other shards (which arrive through the OpenGroup network). Turning one off removes its listings straight away. With the OpenGroup network off, PartyForge sends nothing to anyone, passes nothing on and ignores OpenGroup messages until it is turned back on. A source that is off shows as unavailable in the window's Sources filter.
 - **Whispers:** reword the two whispers PartyForge writes for you: asking to join a group and inviting a player. `{activity}`, `{leader}`, `{level}`, `{spec}`, `{class}`, `{roles}` and `{me}` insert values (`{leader}` and `{roles}` when asking only); text in `[brackets]` is left out when a value inside it is missing, so `[ ({roles})]` disappears when no roles are known. Each message shows a preview with your own details and has a Reset. The default asking message is `Hi! I'd like to join your {activity} group. Level {level} {spec} {class}[ ({roles})].`
+- **Role names:** the words PartyForge uses for the three roles on its screens and in its whispers: Tank, Tanking, Tanker or Prot; Healer, Heals, Heal or Healing; Damage, DPS or Damage dealer; or a name of your own (up to 20 characters).
 - **Privacy:** whether to remember OpenGroup users between sessions (on by default; turning it off removes the saved list), and **Forget all** to drop every known user now.
 
 ## Installation
@@ -113,6 +122,9 @@ Individual targets: `make lint`, `make format`, `make format-check`, `make test`
 | `/pfdiag og log` | Records that state, without OpenGroup users' names or listing titles and notes |
 | `/pfdiag og ping <Name>` | Sends an OpenGroup ping; OpenGroup and PartyForge users reply |
 | `/pfdiag opengroup on` / `off` | Counts messages received on the `OpenGroup` prefix by type, size and channel, without content or senders |
+| `/pfdiag queue` | Shows the Dungeon Finder queue: whether you are queued, for what and as what, the hidden channel's state and send counts, the players heard, message counts and the group the match engine would make |
+| `/pfdiag queue join <dungeon or id>, ...` / `leave` | Joins or leaves the queue from the command line, as the roles you would fill (those picked in the listing editor, or all your class plays) |
+| `/pfdiag queue log` | Records the queue state without other players' names |
 | `/pfdiag status` | Shows the number of stored entries |
 | `/pfdiag clear` | Deletes stored entries |
 

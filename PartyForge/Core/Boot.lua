@@ -4,6 +4,7 @@ local Boot = {
     SCHEMA = 1,
     PUMP_INTERVAL = 0.25,
     TICK_INTERVAL = 5,
+    MATCH_INTERVAL = 1,
     NEARBY_INTERVAL = 2,
     GREET_DELAY = 10,
     FRIENDS_DELAY = 20,
@@ -32,12 +33,15 @@ local publisher
 local finderListing
 local ownListing
 local joinAsks
+local queueNetwork
+local matcher
 local active = {}
 local started = false
 local onStart = {}
 local shardSeenInChat
 local tokenCounter = 0
 local failures = { count = 0 }
+local queueListeners = {}
 
 local function readable(...)
     for index = 1, select("#", ...) do
@@ -94,6 +98,27 @@ local function broadcast(message, distribution)
     pcall(C_ChatInfo.SendAddonMessage, Codec.PREFIX, message, distribution)
 end
 
+local function sendAddon(prefix, message, distribution, target)
+    local ok, result = pcall(C_ChatInfo.SendAddonMessage, prefix, message, distribution, target)
+    if not ok then
+        return "error"
+    end
+    return result
+end
+
+local function queueWhisper(target, message)
+    node:noteSent(target)
+    return sendAddon(ns.QueueCodec.PREFIX, message, "WHISPER", target)
+end
+
+local function chatWindows()
+    local windows = {}
+    for index = 1, tonumber(_G.NUM_CHAT_WINDOWS) or 10 do
+        windows[#windows + 1] = _G["ChatFrame" .. index]
+    end
+    return windows
+end
+
 local function groupDistribution()
     if (reader:call(nil, "GetNumGroupMembers").value or 0) <= 1 then
         return nil
@@ -131,9 +156,11 @@ local function addSystemFilter()
     end
 end
 
-local function registerPrefix()
-    if reader:call("C_ChatInfo", "IsAddonMessagePrefixRegistered", Codec.PREFIX).value ~= true then
-        C_ChatInfo.RegisterAddonMessagePrefix(Codec.PREFIX)
+local function registerPrefixes()
+    for _, prefix in ipairs({ Codec.PREFIX, ns.QueueCodec.PREFIX }) do
+        if reader:call("C_ChatInfo", "IsAddonMessagePrefixRegistered", prefix).value ~= true then
+            C_ChatInfo.RegisterAddonMessagePrefix(prefix)
+        end
     end
 end
 
@@ -160,6 +187,9 @@ local applyPreferences
 
 local function start()
     preferences = ns.Preferences.new(savedSection("settings"))
+    ns.RoleNames.use(function(role)
+        return preferences:roleName(role)
+    end)
     guarded(rebuildCatalog)
     local me = Player.unitName(reader, "player")
     local function isMe(name)
@@ -355,15 +385,97 @@ local function start()
         end,
         short = Player.short,
     })
+    local queueSends = ns.SendQueue.new({ clock = clock, send = queueWhisper })
+    queueNetwork = ns.QueueNetwork.new({
+        clock = clock,
+        session = ns.QueueSession.new({
+            clock = clock,
+            newSession = function()
+                return string.format("%04x%04x", math.random(0, 0xffff), math.random(0, 0xffff))
+            end,
+        }),
+        board = ns.QueueBoard.new({ clock = clock }),
+        budget = ns.InboundBudget.new({ clock = clock }),
+        whisper = function(name, message)
+            queueSends:enqueue(name, message, ns.SendQueue.SLOW)
+        end,
+        broadcast = function(message, distribution)
+            sendAddon(ns.QueueCodec.PREFIX, message, distribution)
+        end,
+        channel = ns.QueueChannel.new({ reader = reader, sendAddon = sendAddon, chatWindows = chatWindows }),
+        peers = function(max)
+            local names = {}
+            for _, name in ipairs(peerStore:recent(nil, true, isIgnored)) do
+                local version = peerStore:get(name).version
+                if #names < max and type(version) == "string" and version:sub(1, 3) == "PF-" then
+                    names[#names + 1] = name
+                end
+            end
+            return names
+        end,
+        groupDistribution = groupDistribution,
+        inGuild = function()
+            return reader:call(nil, "IsInGuild").value == true
+        end,
+        isMe = isMe,
+        short = Player.short,
+        relayOn = function()
+            return isOn("opengroup")
+        end,
+        catalog = function()
+            return catalog
+        end,
+        forming = function(data, sender)
+            matcher:receive(data, sender)
+        end,
+    })
+    matcher = ns.QueueMatcher.new({
+        clock = clock,
+        random = math.random,
+        newMatch = function()
+            return string.format("%04x%04x", math.random(0, 0xffff), math.random(0, 0xffff))
+        end,
+        me = function()
+            return me
+        end,
+        short = Player.short,
+        session = queueNetwork.deps.session,
+        board = queueNetwork.deps.board,
+        catalog = function()
+            return catalog
+        end,
+        whisper = function(name, message)
+            queueSends:enqueue(name, message, ns.SendQueue.PRIORITY)
+        end,
+        leaveQueue = function()
+            queueNetwork:leave()
+        end,
+        invite = function(name)
+            reader:call("C_PartyInfo", "InviteUnit", name)
+        end,
+        partyNames = function()
+            local names = {}
+            for index = 1, ns.Party.MAX_SIZE - 1 do
+                names[#names + 1] = Player.unitName(reader, "party" .. index)
+            end
+            return names
+        end,
+        changed = function()
+            for _, listener in ipairs(queueListeners) do
+                guarded(listener)
+            end
+        end,
+    })
     for _, source in ipairs(ns.Preferences.SOURCES) do
         active[source] = isOn(source)
     end
     preferences:subscribe(applyPreferences)
 
-    registerPrefix()
+    registerPrefixes()
     addSystemFilter()
     C_Timer.NewTicker(Boot.PUMP_INTERVAL, function()
         guarded(queue.pump, queue)
+        guarded(queueSends.pump, queueSends)
     end)
     C_Timer.NewTicker(Boot.TICK_INTERVAL, function()
         guarded(node.tick, node)
@@ -372,6 +484,10 @@ local function start()
         guarded(native.expire, native)
         guarded(chat.expire, chat)
         guarded(relays.expire, relays)
+        guarded(queueNetwork.tick, queueNetwork)
+    end)
+    C_Timer.NewTicker(Boot.MATCH_INTERVAL, function()
+        guarded(matcher.tick, matcher)
     end)
     C_Timer.NewTicker(Boot.NEARBY_INTERVAL, function()
         guarded(node.nearbyTick, node)
@@ -461,8 +577,13 @@ end
 local handlers = {}
 
 function handlers.CHAT_MSG_ADDON(prefix, message, distribution, sender)
-    if readable(prefix, message, distribution, sender) and prefix == Codec.PREFIX then
+    if not readable(prefix, message, distribution, sender) then
+        return
+    end
+    if prefix == Codec.PREFIX then
         guarded(node.receive, node, message, distribution, sender)
+    elseif prefix == ns.QueueCodec.PREFIX then
+        guarded(queueNetwork.receive, queueNetwork, message, sender)
     end
 end
 
@@ -471,6 +592,10 @@ local function partyChanged()
 end
 
 function handlers.GROUP_ROSTER_UPDATE()
+    if ns.Party.read(reader).size > 1 and queueNetwork:isQueued() then
+        Boot.leaveQueue()
+    end
+    guarded(matcher.partyChanged, matcher)
     guarded(node.greetGroup, node)
     partyChanged()
     refreshShardSoon()
@@ -722,4 +847,89 @@ function Boot.ping(name)
         return nil
     end
     return node:ping(name)
+end
+
+local ROLE_BITS = { { "tank", ns.Party.TANK }, { "healer", ns.Party.HEALER }, { "damage", ns.Party.DAMAGE } }
+local QUEUE_ROLES = { tank = "tank", healer = "healer", damage = "dps" }
+
+-- The queue's roles from a { tank, healer, damage } choice the player's class can play, or from the
+-- roles the player would fill when no choice is given.
+local function queueRoles(chosen)
+    local roles, any = {}, false
+    local bits = chosen == nil and Boot.myRoles() or 0
+    for _, pair in ipairs(ROLE_BITS) do
+        local role = pair[1]
+        local wanted
+        if chosen then
+            wanted = chosen[role] == true and ownListing:canPlay(role)
+        else
+            wanted = bits % (pair[2] * 2) >= pair[2]
+        end
+        if wanted then
+            roles[QUEUE_ROLES[role]], any = true, true
+        end
+    end
+    return any and roles or nil
+end
+
+-- Joins (or changes) the queue alone for the given activities, as the chosen roles ({ tank, healer,
+-- damage }) or, without a choice, the roles the player would fill. Returns true, or false and a reason.
+function Boot.joinQueue(activities, chosen)
+    if not queueNetwork then
+        return false, "not started"
+    end
+    if ns.Party.read(reader).size > 1 then
+        return false, "only solo players can queue for now"
+    end
+    if type(activities) ~= "table" or #activities == 0 then
+        return false, "no activities"
+    end
+    for _, id in ipairs(activities) do
+        if not ns.Composer.queueable(catalog, id) then
+            return false, "not a five-player dungeon: " .. tostring(id)
+        end
+    end
+    local roles = queueRoles(chosen)
+    local me = Player.unitName(reader, "player")
+    if not roles or not me then
+        return false, "no roles"
+    end
+    local members = { { name = me, roles = roles } }
+    local announced
+    if queueNetwork:isQueued() then
+        announced = queueNetwork:change(activities, members)
+    else
+        announced = queueNetwork:join(activities, members)
+    end
+    if not announced then
+        return false, "cannot announce"
+    end
+    return true
+end
+
+function Boot.leaveQueue()
+    if queueNetwork then
+        guarded(matcher.queueLeft, matcher)
+        guarded(queueNetwork.leave, queueNetwork)
+    end
+end
+
+-- The group being formed for the player, for the screens; nil when there is none or before login.
+function Boot.queueMatcher()
+    return matcher
+end
+
+-- listener() runs whenever the queue or a group being formed changes.
+function Boot.onQueueChange(listener)
+    queueListeners[#queueListeners + 1] = listener
+end
+
+-- Snapshot copy of the queue (own entry, entries heard, counts, channel, match preview); nil before login.
+function Boot.queueStatus()
+    if not queueNetwork then
+        return nil
+    end
+    local status = queueNetwork:status()
+    status.channel = queueNetwork.deps.channel:status()
+    return status
 end

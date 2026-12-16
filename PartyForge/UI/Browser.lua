@@ -147,6 +147,33 @@ local window = ns.BrowserWindow.new({
     joinAsks = function()
         return ns.Boot.joinAsks()
     end,
+    queue = function()
+        return {
+            join = ns.Boot.joinQueue,
+            leave = ns.Boot.leaveQueue,
+            status = ns.Boot.queueStatus,
+            matcher = ns.Boot.queueMatcher,
+        }
+    end,
+})
+
+local function readyAlert()
+    local sounds = _G.SOUNDKIT
+    if type(sounds) == "table" and sounds.READY_CHECK then
+        reader:call(nil, "PlaySound", sounds.READY_CHECK, "Master")
+    end
+    reader:call(nil, "FlashClientIcon")
+end
+
+local readyDialog = ns.ReadyDialog.new({
+    matcher = function()
+        return ns.Boot.queueMatcher()
+    end,
+    catalog = function()
+        return ns.Boot.catalog()
+    end,
+    skin = skin,
+    alert = readyAlert,
 })
 
 -- Leaves the game's Options window, which would cover PartyForge's.
@@ -173,6 +200,14 @@ local options = ns.OptionsPage.new({
 
 ns.Boot.whenStarted(function()
     options:register()
+    ns.Boot.onQueueChange(function()
+        readyDialog:refresh()
+    end)
+    C_Timer.NewTicker(ns.ReadyDialog.TICK, function()
+        if readyDialog:isShown() then
+            readyDialog:refresh()
+        end
+    end)
     preferences():subscribe(function(key)
         if key == "scale" then
             window:applyScale()

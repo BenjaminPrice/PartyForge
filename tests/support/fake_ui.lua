@@ -149,6 +149,10 @@ function Widget:ClearFocus()
     self.focused = false
 end
 
+function Widget:SetFocus()
+    self.focused = true
+end
+
 -- Typing into an edit box: kept to its letter limit, then OnTextChanged as user input.
 function Widget:type(text)
     if self.maxLetters then
@@ -220,6 +224,22 @@ for _, method in ipairs({
     "SetSpacing",
 }) do
     Widget[method] = function() end
+end
+
+function Widget:SetMinMaxValues(minValue, maxValue)
+    self.minValue, self.maxValue = minValue, maxValue
+end
+
+function Widget:SetValue(value)
+    self.value = value
+end
+
+function Widget:SetStatusBarTexture(texture)
+    self.statusBarTexture = texture
+end
+
+function Widget:SetStatusBarColor(...)
+    self.statusBarColor = { ... }
 end
 
 function Widget:SetColorTexture(...)
